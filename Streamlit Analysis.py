@@ -109,7 +109,8 @@ asset_names = get_asset_names()
 
 with st.sidebar:
     st.header("⚙️ Settings")
-    actif = st.selectbox("Asset", asset_names, index=asset_names.index("SPI") if "SPI" in asset_names else 0)
+    default_idx = next((i for i, n in enumerate(asset_names) if n.startswith("SPI")), 0)
+    actif = st.selectbox("Asset", asset_names, index=default_idx)
     
     # Charger les données pour obtenir les dates min/max
     df_raw = load_data(actif)
@@ -281,7 +282,7 @@ with tab_logprice:
     # Z-score line
     fig_lp_z.add_trace(
         go.Scatter(x=df['Date'], y=z_score, mode='lines',
-                   line=dict(color='teal', width=1.5), name='Z-Score VT')
+                   line=dict(color='teal', width=1.5), name=f'Z-Score {actif}')
     )
     
     fig_lp_z.add_hline(y=0, line=dict(color='rgba(0, 0, 0, 0.5)', width=1.5, dash='solid'))
@@ -433,47 +434,47 @@ with tab_scatter:
         horizontal_spacing=0.1
     )
 
-    # ACF (Left)
     n_lags = min(10, len(returns_clean) // 2 - 1)
     if n_lags < 1:
-        st.warning("Not enough observations to compute ACF/PACF. Try a higher frequency.")
-        st.stop()
-    acf_values = acf(returns_clean, nlags=n_lags, fft=True, alpha=0.05)
-    acf_vals = acf_values[0][1:]  # skip lag 0
-    lags = np.arange(1, n_lags + 1)
-    conf_bound = 1.96 / np.sqrt(len(returns_clean))
+        st.warning("Not enough observations to compute ACF/PACF. Try a higher frequency or a longer period.")
+    else:
+        # ACF (Left)
+        acf_values = acf(returns_clean, nlags=n_lags, fft=True, alpha=0.05)
+        acf_vals = acf_values[0][1:]  # skip lag 0
+        lags = np.arange(1, n_lags + 1)
+        conf_bound = 1.96 / np.sqrt(len(returns_clean))
     
-    for i, lag in enumerate(lags):
-        fig_acfs.add_trace(
-            go.Bar(x=[lag], y=[acf_vals[i]], marker_color='#1f77b4',
-                   width=0.4, showlegend=False),
-            row=1, col=1
-        )
-    fig_acfs.add_hline(y=conf_bound, line=dict(color='red', width=1, dash='dash'), row=1, col=1)
-    fig_acfs.add_hline(y=-conf_bound, line=dict(color='red', width=1, dash='dash'), row=1, col=1)
-    fig_acfs.add_hline(y=0, line=dict(color='black', width=0.5), row=1, col=1)
+        for i, lag in enumerate(lags):
+            fig_acfs.add_trace(
+                go.Bar(x=[lag], y=[acf_vals[i]], marker_color='#1f77b4',
+                       width=0.4, showlegend=False),
+                row=1, col=1
+            )
+        fig_acfs.add_hline(y=conf_bound, line=dict(color='red', width=1, dash='dash'), row=1, col=1)
+        fig_acfs.add_hline(y=-conf_bound, line=dict(color='red', width=1, dash='dash'), row=1, col=1)
+        fig_acfs.add_hline(y=0, line=dict(color='black', width=0.5), row=1, col=1)
     
-    # PACF (Right)
-    pacf_values = pacf(returns_clean, nlags=n_lags, method='ywm', alpha=0.05)
-    pacf_vals = pacf_values[0][1:]
+        # PACF (Right)
+        pacf_values = pacf(returns_clean, nlags=n_lags, method='ywm', alpha=0.05)
+        pacf_vals = pacf_values[0][1:]
     
-    for i, lag in enumerate(lags):
-        fig_acfs.add_trace(
-            go.Bar(x=[lag], y=[pacf_vals[i]], marker_color='#1f77b4',
-                   width=0.4, showlegend=False),
-            row=1, col=2
-        )
-    fig_acfs.add_hline(y=conf_bound, line=dict(color='red', width=1, dash='dash'), row=1, col=2)
-    fig_acfs.add_hline(y=-conf_bound, line=dict(color='red', width=1, dash='dash'), row=1, col=2)
-    fig_acfs.add_hline(y=0, line=dict(color='black', width=0.5), row=1, col=2)
+        for i, lag in enumerate(lags):
+            fig_acfs.add_trace(
+                go.Bar(x=[lag], y=[pacf_vals[i]], marker_color='#1f77b4',
+                       width=0.4, showlegend=False),
+                row=1, col=2
+            )
+        fig_acfs.add_hline(y=conf_bound, line=dict(color='red', width=1, dash='dash'), row=1, col=2)
+        fig_acfs.add_hline(y=-conf_bound, line=dict(color='red', width=1, dash='dash'), row=1, col=2)
+        fig_acfs.add_hline(y=0, line=dict(color='black', width=0.5), row=1, col=2)
 
-    fig_acfs.update_xaxes(title_text='Lag', dtick=1, row=1, col=1)
-    fig_acfs.update_xaxes(title_text='Lag', dtick=1, row=1, col=2)
-    fig_acfs.update_yaxes(title_text='ACF', row=1, col=1)
-    fig_acfs.update_yaxes(title_text='PACF', row=1, col=2)
+        fig_acfs.update_xaxes(title_text='Lag', dtick=1, row=1, col=1)
+        fig_acfs.update_xaxes(title_text='Lag', dtick=1, row=1, col=2)
+        fig_acfs.update_yaxes(title_text='ACF', row=1, col=1)
+        fig_acfs.update_yaxes(title_text='PACF', row=1, col=2)
 
-    apply_plotly_layout(fig_acfs, height=350, showlegend=False)
-    st.plotly_chart(fig_acfs, key="chart_acfs_autocorr", use_container_width=True)
+        apply_plotly_layout(fig_acfs, height=350, showlegend=False)
+        st.plotly_chart(fig_acfs, key="chart_acfs_autocorr", use_container_width=True)
 
 # =====================================================
 # Onglet 5 : Moments glissants
@@ -484,7 +485,7 @@ with tab_moments:
     st.info("⏳ Computation may take a moment depending on the data size and rolling window.")
     
     if st.button("Compute rolling moments", key="btn_moments"):
-        dates_mom = df['Date'].iloc[1:]
+        dates_mom = df.loc[returns_clean.index, 'Date']
         rolling_mean = returns_clean.rolling(rolling_window_val).mean()
         rolling_vol = returns_clean.rolling(rolling_window_val).std()
         rolling_skew_vals = returns_clean.rolling(rolling_window_val).apply(skew, raw=True)
@@ -585,7 +586,9 @@ with tab_qq:
     mu, sigma = returns_clean.mean(), returns_clean.std()
     
     # Test KS (comparaison avec distribution normale théorique de mêmes paramètres)
-    ks_stat, ks_pvalue = stats.kstest(returns_clean, 'norm', args=(mu, sigma))
+    # Distribution "gelée" : compatible avec toutes les versions de SciPy
+    # (la forme kstest(x, 'norm', args=(mu, sigma)) plante avec SciPy >= 1.18)
+    ks_stat, ks_pvalue = stats.kstest(returns_clean, stats.norm(loc=mu, scale=sigma).cdf)
     
     # Données pour le graphique
     sorted_data = np.sort(returns_clean)
@@ -663,10 +666,9 @@ with tab_stats:
     cvar_5 = returns_clean[returns_clean <= var_5].mean()
     
     # Maximum Drawdown
-    cumulative = (1 + returns_clean).cumprod()
-    running_max = cumulative.cummax()
-    drawdown_series = (cumulative - running_max) / running_max
-    max_drawdown = drawdown_series.min()
+    # Calculé sur les prix : identique pour rendements simples et logarithmiques
+    prices_dd = df['Close'].dropna()
+    max_drawdown = (prices_dd / prices_dd.cummax() - 1).min()
     
     plus_3std = 3 * std_val
     minus_3std = -3 * std_val
@@ -753,50 +755,56 @@ with tab_rolling:
                 df_roll = df_roll[(df_roll['Date'] >= pd.Timestamp(date_debut)) & (df_roll['Date'] <= pd.Timestamp(date_fin))]
             
             returns_roll = compute_returns(df_roll, return_type)
-            rolling_return = (1 + returns_roll).rolling(window).apply(np.prod, raw=True) - 1
+            if return_type == "Simple":
+                rolling_return = (1 + returns_roll).rolling(window).apply(np.prod, raw=True) - 1
+            else:
+                rolling_return = np.exp(returns_roll.rolling(window).sum()) - 1
+        if df_roll is None or rolling_return.dropna().empty:
+            st.warning(f"Not enough data for a {window_label} rolling window. Select a longer period.")
+        else:
             
-        # 1. Série temporelle du rolling return
-        fig_r_ts = go.Figure()
+            # 1. Série temporelle du rolling return
+            fig_r_ts = go.Figure()
         
-        mean_rr = rolling_return.mean()
-        median_rr = rolling_return.median()
+            mean_rr = rolling_return.mean()
+            median_rr = rolling_return.median()
         
-        fig_r_ts.add_trace(
-            go.Scatter(x=df_roll['Date'], y=rolling_return, mode='lines',
-                       line=dict(color='#4F8EF7', width=1.5), name='Rolling Return')
-        )
-        fig_r_ts.add_hline(y=mean_rr, line=dict(color='black', width=2),
-                           annotation_text=f'Mean ({mean_rr:.2%})',
-                           annotation_position="top right")
-        fig_r_ts.add_hline(y=median_rr, line=dict(color='orange', width=2, dash='dash'),
-                           annotation_text=f'Median ({median_rr:.2%})',
-                           annotation_position="bottom right")
+            fig_r_ts.add_trace(
+                go.Scatter(x=df_roll['Date'], y=rolling_return, mode='lines',
+                           line=dict(color='#4F8EF7', width=1.5), name='Rolling Return')
+            )
+            fig_r_ts.add_hline(y=mean_rr, line=dict(color='black', width=2),
+                               annotation_text=f'Mean ({mean_rr:.2%})',
+                               annotation_position="top right")
+            fig_r_ts.add_hline(y=median_rr, line=dict(color='orange', width=2, dash='dash'),
+                               annotation_text=f'Median ({median_rr:.2%})',
+                               annotation_position="bottom right")
         
-        apply_plotly_layout(fig_r_ts, title=f'Rolling Return {actif} ({window_label})', yaxis_title='Rolling Return', height=450)
-        st.plotly_chart(fig_r_ts, key="chart_rolling_ts", use_container_width=True)
+            apply_plotly_layout(fig_r_ts, title=f'Rolling Return {actif} ({window_label})', yaxis_title='Rolling Return', height=450)
+            st.plotly_chart(fig_r_ts, key="chart_rolling_ts", use_container_width=True)
         
-        # 2. Histogramme
-        fig_r_hist = go.Figure()
+            # 2. Histogramme
+            fig_r_hist = go.Figure()
         
-        rolling_return_clean = rolling_return.dropna()
+            rolling_return_clean = rolling_return.dropna()
         
-        # Annualize the returns for the distribution graph
-        years = window / 252
-        annualized_rolling_return_clean = (1 + rolling_return_clean) ** (1 / years) - 1
+            # Annualize the returns for the distribution graph
+            years = window / 252
+            annualized_rolling_return_clean = (1 + rolling_return_clean) ** (1 / years) - 1
         
-        fig_r_hist.add_trace(
-            go.Histogram(x=annualized_rolling_return_clean * 100, xbins=dict(size=1),
-                         histnorm='probability density',
-                         marker_color='rgba(79,142,247,0.75)',
-                         name='Distribution')
-        )
+            fig_r_hist.add_trace(
+                go.Histogram(x=annualized_rolling_return_clean * 100, xbins=dict(size=1),
+                             histnorm='probability density',
+                             marker_color='rgba(79,142,247,0.75)',
+                             name='Distribution')
+            )
         
-        prob_neg = (annualized_rolling_return_clean < 0).mean()
-        fig_r_hist.add_vline(x=0, line=dict(color='red', width=2, dash='dash'),
-                           annotation_text=f'P(R < 0%) = {prob_neg:.1%}')
+            prob_neg = (annualized_rolling_return_clean < 0).mean()
+            fig_r_hist.add_vline(x=0, line=dict(color='red', width=2, dash='dash'),
+                               annotation_text=f'P(R < 0%) = {prob_neg:.1%}')
         
-        apply_plotly_layout(fig_r_hist, title=f'Distribution of annualized {int(years)}-year returns', xaxis_title=f'Annualized {int(years)}-year returns (%)', yaxis_title='Density', height=400)
-        st.plotly_chart(fig_r_hist, key="chart_rolling_hist", use_container_width=True)
+            apply_plotly_layout(fig_r_hist, title=f'Distribution of annualized {int(years)}-year returns', xaxis_title=f'Annualized {int(years)}-year returns (%)', yaxis_title='Density', height=400)
+            st.plotly_chart(fig_r_hist, key="chart_rolling_hist", use_container_width=True)
 
 # =====================================================
 # Onglet 10 : Correlation
