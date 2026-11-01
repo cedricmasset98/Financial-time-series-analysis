@@ -186,7 +186,7 @@ with tab_cours:
     
     apply_plotly_layout(fig_p, title=f'Close Price {actif} ({freq})', yaxis_title='Close', height=450)
     fig_p.update_layout(legend=dict(y=-0.15), margin=dict(b=80))
-    st.plotly_chart(fig_p, key="chart_price_only", use_container_width=True)
+    st.plotly_chart(fig_p, key="chart_price_only", width='stretch')
     
     # 2. Graphique du drawdown
     if 'Close' in df.columns and not df['Close'].isnull().all():
@@ -205,7 +205,7 @@ with tab_cours:
         apply_plotly_layout(fig_dd, title='Drawdown', xaxis_title='Date', yaxis_title='Drawdown', height=350)
         fig_dd.update_layout(legend=dict(y=-0.4), margin=dict(b=140))
         fig_dd.update_yaxes(range=[-1, 0])
-        st.plotly_chart(fig_dd, key="chart_drawdown", use_container_width=True)
+        st.plotly_chart(fig_dd, key="chart_drawdown", width='stretch')
 
 # =====================================================
 # Onglet 2 : Log Price
@@ -268,7 +268,7 @@ with tab_logprice:
                         yaxis_title='Log(Price)', 
                         height=500)
     fig_lp_main.update_layout(legend=dict(y=-0.15), margin=dict(t=50, b=80))
-    st.plotly_chart(fig_lp_main, key="chart_logprice_main", use_container_width=True)
+    st.plotly_chart(fig_lp_main, key="chart_logprice_main", width='stretch')
 
     # 2. Graphique Z-Score
     z_score = residuals / std_dev
@@ -300,7 +300,7 @@ with tab_logprice:
                         yaxis_title='Standard Deviations (σ)', 
                         height=400)
     fig_lp_z.update_layout(showlegend=False, margin=dict(t=50, b=100))
-    st.plotly_chart(fig_lp_z, key="chart_logprice_zscore", use_container_width=True)
+    st.plotly_chart(fig_lp_z, key="chart_logprice_zscore", width='stretch')
 
 # =====================================================
 # Onglet 3 : Rendements
@@ -321,7 +321,7 @@ with tab_return:
     
     apply_plotly_layout(fig_ts, title=f'Returns {actif} ({freq})', yaxis_title=f'{freq} return', height=450)
     fig_ts.update_layout(legend=dict(y=-0.15), margin=dict(b=80))
-    st.plotly_chart(fig_ts, key="chart_returns_ts", use_container_width=True)
+    st.plotly_chart(fig_ts, key="chart_returns_ts", width='stretch')
     
     # 2. Graphique de l'histogramme
     fig_hist = go.Figure()
@@ -376,7 +376,7 @@ with tab_return:
     
     apply_plotly_layout(fig_hist, title='Returns histogram (%)', xaxis_title='Return (%)', yaxis_title='Density', height=400)
     fig_hist.update_layout(legend=dict(y=-0.4), margin=dict(b=140))
-    st.plotly_chart(fig_hist, key="chart_returns_hist", use_container_width=True)
+    st.plotly_chart(fig_hist, key="chart_returns_hist", width='stretch')
 
     # Affichage des paramètres Student-t sous le graphique (centré)
     st.markdown("<h5 style='text-align: center;'>📐 Distribution Fit Parameters</h5>", unsafe_allow_html=True)
@@ -388,7 +388,7 @@ with tab_return:
         "Student-t (Fixed μ, σ)": [f"{df_fit_constrained:.4f}", f"{mu_emp:.4f}", f"{sigma_emp:.4f}"]
     }
     df_student = pd.DataFrame(student_params)
-    st.dataframe(df_student, hide_index=True, use_container_width=True)
+    st.dataframe(df_student, hide_index=True, width='stretch')
 
 # =====================================================
 # Onglet 4 : Nuage de points
@@ -425,7 +425,7 @@ with tab_scatter:
                         yaxis_title='Return t', 
                         height=600)
     fig_scatter.update_layout(legend=dict(y=-0.15), margin=dict(b=80))
-    st.plotly_chart(fig_scatter, key="chart_scatter_autocorr", use_container_width=True)
+    st.plotly_chart(fig_scatter, key="chart_scatter_autocorr", width='stretch')
 
     # 2. ACF & PACF
     fig_acfs = make_subplots(
@@ -474,7 +474,7 @@ with tab_scatter:
         fig_acfs.update_yaxes(title_text='PACF', row=1, col=2)
 
         apply_plotly_layout(fig_acfs, height=350, showlegend=False)
-        st.plotly_chart(fig_acfs, key="chart_acfs_autocorr", use_container_width=True)
+        st.plotly_chart(fig_acfs, key="chart_acfs_autocorr", width='stretch')
 
 # =====================================================
 # Onglet 5 : Moments glissants
@@ -539,7 +539,7 @@ with tab_moments:
                     fig_mom.update_xaxes(title_text='Date', row=r, col=c)
         
         apply_plotly_layout(fig_mom, height=800)
-        st.plotly_chart(fig_mom, key="chart_moments", use_container_width=True)
+        st.plotly_chart(fig_mom, key="chart_moments", width='stretch')
 
 # =====================================================
 # Onglet 6 : QQ-Plot + ACF + PACF
@@ -575,7 +575,7 @@ with tab_qq:
     fig_qq.update_yaxes(title_text='Sample Quantiles')
     
     apply_plotly_layout(fig_qq, title='QQ-Plot of returns', height=600, showlegend=False)
-    st.plotly_chart(fig_qq, key="chart_qq", use_container_width=True)
+    st.plotly_chart(fig_qq, key="chart_qq", width='stretch')
 
     # =====================================================
     # Kolmogorov-Smirnov Test
@@ -628,7 +628,7 @@ with tab_qq:
     apply_plotly_layout(fig_ks, title='Kolmogorov-Smirnov Test (Empirical vs Normal CDF)',
                         xaxis_title='Returns', yaxis_title='Cumulative Probability',
                         height=550)
-    st.plotly_chart(fig_ks, key="chart_ks", use_container_width=True)
+    st.plotly_chart(fig_ks, key="chart_ks", width='stretch')
 
     # =====================================================
     # Tableau récapitulatif des tests
@@ -649,7 +649,7 @@ with tab_qq:
         "Conclusion (α=0.05)": [jb_res, ks_res, shapiro_res]
     }
     df_tests = pd.DataFrame(tests_data)
-    st.dataframe(df_tests, hide_index=True, use_container_width=True)
+    st.dataframe(df_tests, hide_index=True, width='stretch')
 
 # =====================================================
 # Onglet 7 : Statistiques
@@ -734,7 +734,7 @@ with tab_cumret:
                             xaxis_title='Date',
                             yaxis_title='Cumulative Return',
                             height=550)
-        st.plotly_chart(fig_cr, key="chart_cumret", use_container_width=True)
+        st.plotly_chart(fig_cr, key="chart_cumret", width='stretch')
     else:
         st.info("Please select at least one asset.")
 
@@ -781,7 +781,7 @@ with tab_rolling:
                                annotation_position="bottom right")
         
             apply_plotly_layout(fig_r_ts, title=f'Rolling Return {actif} ({window_label})', yaxis_title='Rolling Return', height=450)
-            st.plotly_chart(fig_r_ts, key="chart_rolling_ts", use_container_width=True)
+            st.plotly_chart(fig_r_ts, key="chart_rolling_ts", width='stretch')
         
             # 2. Histogramme
             fig_r_hist = go.Figure()
@@ -804,7 +804,7 @@ with tab_rolling:
                                annotation_text=f'P(R < 0%) = {prob_neg:.1%}')
         
             apply_plotly_layout(fig_r_hist, title=f'Distribution of annualized {int(years)}-year returns', xaxis_title=f'Annualized {int(years)}-year returns (%)', yaxis_title='Density', height=400)
-            st.plotly_chart(fig_r_hist, key="chart_rolling_hist", use_container_width=True)
+            st.plotly_chart(fig_r_hist, key="chart_rolling_hist", width='stretch')
 
 # =====================================================
 # Onglet 10 : Correlation
@@ -865,7 +865,7 @@ with tab_heatmap:
                                 title=f'Correlation Heat Map ({freq}) | {min_date_str} to {max_date_str}',
                                 height=600)
             
-            st.plotly_chart(fig_hm, key="chart_heatmap", use_container_width=True)
+            st.plotly_chart(fig_hm, key="chart_heatmap", width='stretch')
         else:
             st.warning("Not enough overlapping data to compute correlation between selected assets.")
     else:
@@ -952,7 +952,7 @@ with tab_heatmap:
                                             yaxis_title='Correlation',
                                             height=450)
                         
-                        st.plotly_chart(fig_cc, key="chart_crosscorr", use_container_width=True)
+                        st.plotly_chart(fig_cc, key="chart_crosscorr", width='stretch')
                     else:
                         st.warning(f"Not enough overlapping data to compute {cc_window} {unit_str} rolling correlation.")
                 except Exception as e:
