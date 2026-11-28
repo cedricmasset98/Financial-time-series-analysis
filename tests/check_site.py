@@ -84,7 +84,7 @@ def check_bruteforce(browser, port: int, code: str) -> list[str]:
         pg.wait_for_selector(".hk-col.active", timeout=5000)
         for ch in word.upper().replace(" ", "_"):
             pg.wait_for_function(
-                "c => { const a = document.querySelector('.hk-col.active'); return a && a.dataset.cur === c && Math.abs(+a.dataset.off) < 0.12 }",
+                "c => { const a = document.querySelector('.hk-col.active'); return a && a.dataset.cur === c && +a.dataset.off > -0.2 && +a.dataset.off < 0 }",
                 arg=ch, timeout=20000, polling=5)
             pg.keyboard.press("Space")
         pg.keyboard.press("Enter")
