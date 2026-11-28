@@ -1,0 +1,193 @@
+# Asset dictionary for the Financial Time Series Analysis site.
+#
+# One entry per asset. Adding an asset = adding one entry here.
+#
+#   id        short identifier used in file names and URLs (?asset=<id>)
+#   name      label shown in the asset selector
+#   group     heading under which the asset is listed in the selector
+#   source    where the series lives in the private market-data repository:
+#               eodhd:<JOB>/<CODE>   data/eodhd/<JOB>/eod/<CODE>.<JOB>.csv.gz (JOB = INDX, SW, FOREX)
+#               eodhd-us:<SET>/<CODE> release eodhd-us, <SET>_daily_<k>.parquet (SET = etfs, stocks)
+#   series    which column(s) to export:
+#               tr:    total-return series (dividends reinvested), if any
+#               price: price series (no dividends), if any
+#             When both are given the site offers a "Total return / Price" switch.
+#   currency  currency of the quotes (the site can convert to CHF with the fx entries below)
+#   kind      TR = total-return index or accumulating fund, PR = price index, FX = exchange rate,
+#             SPOT = spot commodity price. Shown next to the name so comparisons stay honest.
+#   note      optional caveat shown under the chart
+#   start     optional first date to keep (to cut a stretch of bad or missing data)
+#   splits    optional {date: ratio} for the price series: EODHD "close" is not adjusted
+#             for splits (adjusted_close is), so earlier prices are divided by the ratio
+#
+# Raw prices from market-data are licensed data (EODHD): they are never committed to this
+# repository. The build writes them to build/ (ignored by git) and the site only serves them
+# encrypted.
+
+assets:
+
+  # --- Swiss indices -------------------------------------------------------------------
+  - id: spi
+    name: SPI — Swiss Performance Index
+    group: Swiss indices
+    source: eodhd:INDX/SXGE
+    series: {tr: close}
+    currency: CHF
+    kind: TR
+    note: Total-return index. EODHD history starts in May 1993.
+
+  - id: smi
+    name: SMI — Swiss Market Index
+    group: Swiss indices
+    source: eodhd:INDX/SSMI
+    series: {price: close}
+    currency: CHF
+    kind: PR
+
+  - id: smi-tr
+    name: SMI Cum Dividend (total return)
+    group: Swiss indices
+    source: eodhd:INDX/SMIC
+    series: {tr: close}
+    currency: CHF
+    kind: TR
+    start: 2009-01-01
+    note: EODHD has only a few quotes in 2004, 2006 and 2008, so the series starts in 2009.
+
+  # --- Global indices ------------------------------------------------------------------
+  - id: sp500
+    name: S&P 500
+    group: Global indices
+    source: eodhd:INDX/GSPC
+    series: {price: close}
+    currency: USD
+    kind: PR
+
+  - id: sp500-tr
+    name: S&P 500 Total Return
+    group: Global indices
+    source: eodhd:INDX/SP500TR
+    series: {tr: close}
+    currency: USD
+    kind: TR
+
+  - id: dow
+    name: Dow Jones Industrial Average
+    group: Global indices
+    source: eodhd:INDX/DJI
+    series: {price: close}
+    currency: USD
+    kind: PR
+
+  - id: nasdaq
+    name: NASDAQ Composite
+    group: Global indices
+    source: eodhd:INDX/IXIC
+    series: {price: close}
+    currency: USD
+    kind: PR
+
+  - id: dax
+    name: DAX (performance index)
+    group: Global indices
+    source: eodhd:INDX/GDAXI
+    series: {tr: close}
+    currency: EUR
+    kind: TR
+    note: The DAX is a performance index, i.e. dividends are reinvested.
+
+  - id: cac40
+    name: CAC 40
+    group: Global indices
+    source: eodhd:INDX/FCHI
+    series: {price: close}
+    currency: EUR
+    kind: PR
+
+  # --- ETFs -----------------------------------------------------------------------------
+  - id: vt
+    name: Vanguard Total World Stock ETF (VT)
+    group: ETFs
+    source: eodhd-us:etfs/VT
+    series: {tr: adjusted_close, price: close}
+    currency: USD
+    kind: TR
+
+  - id: eem
+    name: iShares MSCI Emerging Markets ETF (EEM)
+    group: ETFs
+    source: eodhd-us:etfs/EEM
+    series: {tr: adjusted_close, price: close}
+    currency: USD
+    kind: TR
+    splits: {2005-06-09: 3, 2008-07-24: 3}
+
+  - id: swda
+    name: iShares Core MSCI World UCITS ETF (Acc), SIX
+    group: ETFs
+    source: eodhd:SW/SWDA
+    series: {tr: adjusted_close}
+    currency: USD
+    kind: TR
+    start: 2015-01-01
+    note: Accumulating fund quoted in USD on SIX. Thinly traded there before 2015, so the series starts in 2015.
+
+  - id: csspx
+    name: iShares Core S&P 500 UCITS ETF (Acc), SIX
+    group: ETFs
+    source: eodhd:SW/CSSPX
+    series: {tr: adjusted_close}
+    currency: USD
+    kind: TR
+    note: Accumulating fund quoted in USD on SIX. Switch to CHF for the unhedged CHF view.
+
+  - id: iusc
+    name: iShares S&P 500 CHF Hedged UCITS ETF (Acc)
+    group: ETFs
+    source: eodhd:SW/IUSC
+    series: {tr: adjusted_close}
+    currency: CHF
+    kind: TR
+
+  # --- Stocks ---------------------------------------------------------------------------
+  - id: brk-b
+    name: Berkshire Hathaway (BRK-B)
+    group: Stocks
+    source: eodhd-us:stocks/BRK-B
+    series: {tr: adjusted_close, price: close}
+    currency: USD
+    kind: TR
+    splits: {2010-01-21: 50}
+    note: Berkshire pays no dividend; total return and price coincide.
+
+  # --- Commodities ----------------------------------------------------------------------
+  - id: gold
+    name: Gold, spot (USD per ounce)
+    group: Commodities
+    source: eodhd:FOREX/XAUUSD
+    series: {price: close}
+    currency: USD
+    kind: SPOT
+
+# Exchange rates used for the "convert to CHF" switch: value in CHF = value × rate.
+# Each rate is also selectable as an asset in its own right.
+fx:
+  - id: usdchf
+    name: USD/CHF
+    group: Currencies
+    source: eodhd:FOREX/USDCHF
+    series: {price: close}
+    currency: CHF
+    kind: FX
+    converts: USD
+    start: 1990-01-01
+
+  - id: eurchf
+    name: EUR/CHF
+    group: Currencies
+    source: eodhd:FOREX/EURCHF
+    series: {price: close}
+    currency: CHF
+    kind: FX
+    converts: EUR
+    start: 1999-01-04
