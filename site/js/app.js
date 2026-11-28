@@ -358,7 +358,9 @@ const TABS = {
     const lp = Float64Array.from(s.v, Math.log), r = s.r;
     const word = s.meta.unit === "rate" ? "rate" : s.meta.unit === "index" ? "level" : "price";
     const DET = { c: "Constant", ct: "Constant and trend" };
-    const verdict = (rej) => (rej ? '<span class="reject">Reject</span>' : "Do not reject");
+    // conclusion in words: bold when the test rejects its null (strong evidence), plain when it does not (weak evidence)
+    const adfWord = (rej) => (rej ? '<span class="reject">Stationary</span>' : "Non-stationary");
+    const kpssWord = (rej) => (rej ? '<span class="reject">Non-stationary</span>' : "Stationary");
     const pADF = (t) => pval(t.p);
     const pKPSS = (t) => (t.bound === ">" ? "> 0.10" : t.bound === "<" ? "< 0.01" : t.p.toFixed(3));
     const tests = {
@@ -366,17 +368,17 @@ const TABS = {
       rC: S.adf(r, "c"), rkC: S.kpss(r, "c"),
     };
     const adfRow = (series, t) => (t
-      ? [series, `ADF — ${H("H_0")}: unit root`, DET[t.regression], String(t.lags), num(t.stat, 2), num(t.crit[5], 2), pADF(t), verdict(t.stat < t.crit[5])]
+      ? [series, `ADF — ${H("H_0")}: unit root`, DET[t.regression], String(t.lags), num(t.stat, 2), num(t.crit[5], 2), pADF(t), adfWord(t.stat < t.crit[5])]
       : [series, `ADF — ${H("H_0")}: unit root`, "—", "—", "—", "—", "—", "Too few observations"]);
     const kpssRow = (series, t) => (t
-      ? [series, `KPSS — ${H("H_0")}: stationary`, DET[t.regression], String(t.lags), num(t.stat, 3), num(t.crit[5], 3), pKPSS(t), verdict(t.stat > t.crit[5])]
+      ? [series, `KPSS — ${H("H_0")}: stationary`, DET[t.regression], String(t.lags), num(t.stat, 3), num(t.crit[5], 3), pKPSS(t), kpssWord(t.stat > t.crit[5])]
       : [series, `KPSS — ${H("H_0")}: stationary`, "—", "—", "—", "—", "—", "Too few observations"]);
     const LP = `Log&nbsp;${word}&nbsp;${H("\\ln P_t")}`, R = `Returns&nbsp;${H("r_t")}`;
     setHTML("t-st", table(`Unit-root and stationarity tests — ${s.meta.name}, ${FREQ[state.freq]} data, ${fmtDate(s.t[0])} to ${fmtDate(s.t[s.t.length - 1])}`,
-      ["Series", "Test", "Deterministic terms", "Lags", "Statistic", "5 % critical value", "p-value", "At 5 %"], [
+      ["Series", "Test", "Deterministic terms", "Lags", "Statistic", "5 % critical value", "p-value", "Conclusion (5&nbsp;%)"], [
         adfRow(LP, tests.lpC), adfRow(LP, tests.lpCT), kpssRow(LP, tests.lkC), kpssRow(LP, tests.lkCT),
         adfRow(R, tests.rC), kpssRow(R, tests.rkC),
-      ], "lllrrrrr"));
+      ], "lllrrrrl"));
     // joint reading of ADF and KPSS: trend version for the log level, constant only for returns
     const read = (a, k) => {
       if (!a || !k) return "too few observations to conclude.";
@@ -389,7 +391,9 @@ const TABS = {
       return `neither test rejects ${ps}: the sample does not tell a unit root from a persistent stationary series.`;
     };
     setHTML("st-read", `<b>Reading.</b> <i>Log ${word}</i> (with a trend): ${read(tests.lpCT, tests.lkCT)}
-      <i>Returns</i> (constant only): ${read(tests.rC, tests.rkC)}`);
+      <i>Returns</i> (constant only): ${read(tests.rC, tests.rkC)}
+      In the table, <b>bold</b> marks a test that rejects its null hypothesis, which is strong evidence; plain type marks a
+      null hypothesis that is not rejected, which is only weak evidence (absence of proof is not proof).`);
     // the classic picture: the ACF of a unit-root series decays very slowly, the ACF of returns is near zero
     const n = r.length, lags = Math.max(1, Math.min(40, Math.floor(n / 4))), ks = Array.from({ length: lags }, (_, i) => i + 1);
     const band = 1.96 / Math.sqrt(n), nw = narrow(), dtick = nw || lags > 20 ? 5 : 1, lagTitle = { text: M("\\text{Lag } k") };
