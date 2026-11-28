@@ -1,19 +1,18 @@
 # Financial Time Series Analysis
 
 Interactive analysis of financial time series (prices, returns, distributions, normality
-tests, autocorrelation, rolling moments, correlations).
+tests, stationarity, autocorrelation, rolling moments, correlations), published at
+[cedricmasset.ch/Financial-time-series-analysis](https://cedricmasset.ch/Financial-time-series-analysis/).
 
-The current app is `Streamlit Analysis.py`, which reads the Excel files of this folder.
-It is being replaced by a static web page fed by the private `market-data` repository.
-Until the new site is live, the Streamlit app and the Excel files stay as they are.
+A static web page: all calculations run in the browser, and the data come from the private
+`market-data` repository, encrypted with an access code.
 
-## New data pipeline (work in progress)
+## Data pipeline and site
 
 | File | Role |
 |---|---|
 | `assets.yml` | Asset dictionary: one entry per selectable asset (source in market-data, series, currency, caveats). Adding an asset = adding an entry. |
 | `scripts/build_data.py` | Reads market-data, applies the dictionary (start date, split corrections), runs data-quality checks and writes one compact file per asset to `build/`. |
-| `scripts/compare_legacy.py` | Compares each Excel file with its replacement and writes `docs/legacy-comparison.md`. |
 | `site/` | The page: `index.html`, `css/style.css`, `js/app.js` (interface, charts), `js/stats.js` (all statistics, no dependency), `js/data.js` (data loading). |
 | `scripts/build_site.py` | Assembles `site/`, the data, the chart library (Plotly) and the formula renderer (MathJax 3) in `build/site`; both libraries come from npm and are served by the site itself. |
 | `tests/test_stats.py` | Checks every function of `stats.js` against numpy / scipy / pandas / statsmodels. |
@@ -22,13 +21,13 @@ Until the new site is live, the Streamlit app and the Excel files stay as they a
 ```bash
 pip install -r scripts/requirements.txt
 MARKET_DATA_DIR=../market-data python3 scripts/build_data.py
-MARKET_DATA_DIR=../market-data python3 scripts/compare_legacy.py
 python3 scripts/build_site.py
 python3 -m http.server -d build/site 8000     # preview at http://localhost:8000
+pip install -r tests/requirements.txt          # tests only
 python3 tests/test_stats.py && python3 tests/check_site.py
 ```
 
-### Changes compared with the Streamlit app
+### Changes compared with the former Streamlit app
 
 - Kolmogorov-Smirnov with estimated mean and s.d. replaced by Lilliefors (correct p-values);
   Shapiro-Wilk (unreliable above 5,000 observations) replaced by Anderson-Darling.

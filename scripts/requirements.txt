@@ -1,8 +1,6 @@
-# Build dependencies (data pipeline of the static site), separate from the Streamlit app.
+# Build dependencies: data pipeline (build_data.py) and encryption of the site (build_site.py).
 numpy
 pandas
 pyarrow
 PyYAML
-# compare_legacy.py only
-openpyxl
-tabulate
+cryptography
