@@ -43,7 +43,7 @@ US_TAG = "eodhd-us"
 US_SHARD = 1000  # tickers per shard, same as market-data/scripts/us.py
 
 VALID_FIELDS = {"close", "adjusted_close"}
-OPTIONAL = {"note", "start", "splits", "converts"}
+OPTIONAL = {"note", "start", "splits", "converts", "unit"}
 VALID_KINDS = {"TR", "PR", "FX", "SPOT"}
 
 
@@ -208,9 +208,21 @@ def export(asset: dict, df: pd.DataFrame) -> dict:
     return rec
 
 
+def unit_of(asset: dict) -> str:
+    """What the level of the series measures: an index in points, an exchange rate, a price."""
+    if "unit" in asset:
+        return asset["unit"]
+    if asset["source"].startswith("eodhd:INDX/"):
+        return "index"
+    if asset["kind"] == "FX":
+        return "rate"
+    return "price"
+
+
 def catalogue_entry(asset: dict, rec: dict, q: dict) -> dict:
     keys = ("id", "name", "group", "currency", "kind", "note", "converts")
     out = {k: asset[k] for k in keys if k in asset}
+    out["unit"] = unit_of(asset)
     out.update(series=list(asset["series"]), start=q["start"], end=q["end"], obs=len(rec["dt"]))
     return out
 

@@ -145,6 +145,28 @@ function ppyOf(s) {
   return years > 0.5 ? (s.t.length - 1) / years : PPY.D;
 }
 
+// What the level of a series is: index points are not an amount of money, even for an index
+// computed in CHF; an index converted to CHF is still a number of points, multiplied by a rate.
+function levelLabel(s) {
+  const u = s.meta.unit, conv = s.ccy !== s.meta.currency;
+  if (u === "index") return conv ? `Index points × ${s.meta.currency}/CHF` : `Index level (points, ${s.meta.currency} index)`;
+  if (u === "rate") return `${s.meta.currency} per ${s.meta.converts ?? "unit"}`;
+  if (s.meta.kind === "SPOT") return `${s.ccy} per troy ounce`;
+  if (s.key === "tr" && s.meta.series.includes("price")) return `Adjusted price, dividends reinvested (${s.ccy})`;
+  return `Price (${s.ccy})`;
+}
+
+// lower-case the first letter of a label inside a sentence, but not of an acronym (CHF, USD)
+const lcFirst = (t) => (/^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t);
+
+// Currency of the series as it should be read in a sentence
+function ccyText(s) {
+  const conv = s.ccy !== s.meta.currency;
+  if (s.meta.unit === "index") return conv ? `${s.meta.currency} index converted to CHF` : `${s.ccy} index`;
+  if (s.meta.unit === "rate") return `${s.meta.currency} per ${s.meta.converts ?? "unit"}`;
+  return conv ? `converted to ${s.ccy}` : `in ${s.ccy}`;
+}
+
 function withReturns(s) {
   const r = s.v.length > 1 ? S.returns(s.v, state.ret) : new Float64Array(0);
   return { ...s, r, rt: s.t.slice(1), rk: s.k.slice(1) };
@@ -172,7 +194,7 @@ const num = (x, d = 4) => (Number.isFinite(x) ? minus(x.toFixed(d)) : "—");
 const pval = (p) => (!Number.isFinite(p) ? "—" : p < 1e-4 ? "< 0.0001" : p.toFixed(4));
 const int = (n) => n.toLocaleString("en-GB");
 const shortName = (meta) => meta.id.toUpperCase();
-const seriesLabel = (s) => (s.key === "tr" ? "total return" : "price");
+const seriesLabel = (s) => (s.meta.unit === "rate" ? "exchange rate" : s.key === "tr" ? "total return" : "price");
 // Formulas: M() for chart labels (Plotly renders $…$ with MathJax), H() for HTML text.
 const M = (tex) => `$${tex}$`;
 const H = (tex) => `\\(${tex}\\)`;
@@ -254,7 +276,7 @@ const TABS = {
   async price(s) {
     const y = Array.from(s.v);
     plot("c-price", [{ x: s.t, y, type: "scatter", mode: "lines", line: { color: BLUE, width: 1.5 }, name: s.meta.name, hovertemplate: "%{y:,.2f}<extra></extra>" }],
-      layout(`${s.meta.name} — ${seriesLabel(s)}, ${s.ccy}`, { showlegend: false, yaxis: axis({ type: state.log ? "log" : "linear", title: { text: s.ccy } }) }));
+      layout(`${s.meta.name} — ${seriesLabel(s)}, ${lcFirst(levelLabel(s))}`, { showlegend: false, yaxis: axis({ type: state.log ? "log" : "linear", title: { text: levelLabel(s) } }) }));
     const dd = S.drawdown(s.v);
     let iMin = 0; for (let i = 1; i < dd.length; i++) if (dd[i] < dd[iMin]) iMin = i;
     plot("c-dd", [{ x: s.t, y: Array.from(dd), type: "scatter", mode: "lines", fill: "tozeroy", line: { color: BLUE, width: 1 }, fillcolor: "rgba(37,125,224,0.2)", name: "Drawdown", hovertemplate: "%{y:.1%}<extra></extra>" }],
@@ -449,7 +471,7 @@ const TABS = {
     const cagr = (s.v[s.v.length - 1] / s.v[0]) ** (1 / years) - 1;
     const u = FREQ[state.freq];
     $("ppy-note").textContent = state.freq === "D" ? `${ppy.toFixed(1)} (observed: returns per year of the period)` : String(ppy);
-    setHTML("t-stats", table(`${s.meta.name} — ${seriesLabel(s)}, ${s.ccy}, ${u} ${state.ret} returns`, ["Statistic", "Value"], [
+    setHTML("t-stats", table(`${s.meta.name} — ${seriesLabel(s)}, ${ccyText(s)}, ${u} ${state.ret} returns`, ["Statistic", "Value"], [
       ["Observations (returns)", int(n)],
       ["Period", `${fmtDate(s.t[0])} – ${fmtDate(s.t[s.t.length - 1])} (${years.toFixed(1)} years)`],
       [`Mean ${H("\\bar r")} (${u})`, pct(m, 4)], [`Median (${u})`, pct(S.median(r), 4)],
@@ -712,7 +734,7 @@ function bind() {
 // Header of the main column: the series shown and four key figures, as an article's abstract.
 function summary(s) {
   const n = s.r.length;
-  const line = `<p class="line"><b>${esc(s.meta.name)}</b> · ${seriesLabel(s)} · ${s.ccy} · ${FREQ[state.freq]} ${state.ret} returns` +
+  const line = `<p class="line"><b>${esc(s.meta.name)}</b> · ${seriesLabel(s)} · ${ccyText(s)} · ${FREQ[state.freq]} ${state.ret} returns` +
     (s.t.length ? ` · ${fmtDate(s.t[0])} – ${fmtDate(s.t[s.t.length - 1])} · ${int(n)} returns` : "") +
     (s.warn ? ` <span class="asset-note">${esc(s.warn)}</span>` : "") +
     (n >= 10 && n < 60 ? ` <span class="asset-note">Only ${n} returns: tests, fitted laws and autocorrelations have little power; prefer a higher frequency or a longer period.</span>` : "") + "</p>";
