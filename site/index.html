@@ -154,6 +154,29 @@
           \(\mathrm{VaR}_{5\%} = -q_{5\%}(r)\) and \(\mathrm{CVaR}_{5\%} = -\mathbb{E}[\,r \mid r \le q_{5\%}(r)\,]\), where \(q_{5\%}\) is the 5 % quantile.</p>
       </section>
 
+      <section class="panel" data-panel="stationarity">
+        <div id="t-st" class="table-wrap"></div>
+        <p id="st-read" class="prose"></p>
+        <figure class="fig"><figcaption id="cap-c-st"></figcaption><div class="chart short" id="c-st"></div></figure>
+        <p class="note">A series is (weakly) stationary when its mean, variance and autocovariances do not change over
+          time. The augmented Dickey-Fuller test estimates
+          \(\Delta x_t = \alpha + \beta t + \gamma\, x_{t-1} + \sum_{j=1}^{p} \delta_j\, \Delta x_{t-j} + \varepsilon_t\)
+          (without \(\beta t\) for the constant-only version) and tests \(H_0: \gamma = 0\), a unit root, against
+          \(\gamma < 0\). The lag \(p\) minimises the AIC up to \(\lceil 12\,(n/100)^{1/4} \rceil\). Under \(H_0\) the t-ratio
+          of \(\hat\gamma\) does not follow a Student distribution: its critical values (about \(-2.86\) with a constant and
+          \(-3.41\) with a trend, at 5 %) and p-values come from MacKinnon (2010). The KPSS test (Kwiatkowski, Phillips,
+          Schmidt and Shin, 1992) reverses the hypotheses: \(H_0\) is stationarity around a constant (or a linear trend).
+          With \(e_t\) the residuals of \(x_t\) on the deterministic terms and \(S_t = \sum_{s \le t} e_s\), the statistic is
+          \(\eta = \sum_t S_t^2 / (n^2 \hat\sigma^2_{\mathrm{LR}})\), where the long-run variance \(\hat\sigma^2_{\mathrm{LR}}\)
+          uses the Bartlett kernel with an automatic number of lags (Hobijn, Franses and Ooms, 1998); its p-value is read
+          from a table, so it is only known to lie between 0.01 and 0.10. Using both tests helps because each has little
+          power near the boundary: a very persistent but stationary series rarely makes ADF reject, and a break in the
+          level or the trend makes ADF accept a unit root and KPSS reject stationarity. Log prices behave as random walks
+          with drift: shocks to the price are permanent and its variance grows with the horizon. This is why the other
+          analyses of this page work on returns, which are stationary in mean, even though their volatility moves in
+          clusters.</p>
+      </section>
+
       <section class="panel" data-panel="acf">
         <label class="inline">Lags <input id="nlags" type="number" min="5" max="60" step="1" value="20"></label>
         <figure class="fig"><figcaption id="cap-c-scatter"></figcaption><div class="chart" id="c-scatter"></div></figure>

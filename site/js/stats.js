@@ -534,3 +534,161 @@ export function expandingTrend(x, y, minObs = 60) {
   }
   return { fit, sd };
 }
+
+// ------------------------------------------------------------------ unit-root and stationarity tests
+
+// Cross-products X'X, X'y, y'y of a design given as columns.
+function crossProducts(cols, y) {
+  const k = cols.length, n = y.length, G = Array.from({ length: k }, () => new Float64Array(k)), h = new Float64Array(k);
+  for (let a = 0; a < k; a++) {
+    const ca = cols[a];
+    for (let b = 0; b <= a; b++) {
+      const cb = cols[b];
+      let s = 0;
+      for (let i = 0; i < n; i++) s += ca[i] * cb[i];
+      G[a][b] = G[b][a] = s;
+    }
+    let s = 0;
+    for (let i = 0; i < n; i++) s += ca[i] * y[i];
+    h[a] = s;
+  }
+  let yy = 0;
+  for (let i = 0; i < n; i++) yy += y[i] * y[i];
+  return { G, h, yy };
+}
+
+// Cholesky factor of the leading k×k block of G (null if not positive definite).
+function cholesky(G, k) {
+  const L = Array.from({ length: k }, () => new Float64Array(k));
+  for (let i = 0; i < k; i++) {
+    for (let j = 0; j <= i; j++) {
+      let s = G[i][j];
+      for (let m = 0; m < j; m++) s -= L[i][m] * L[j][m];
+      if (i === j) { if (!(s > 0)) return null; L[i][i] = Math.sqrt(s); } else L[i][j] = s / L[j][j];
+    }
+  }
+  return L;
+}
+
+function cholSolve(L, b) {
+  const k = L.length, z = new Float64Array(k), x = new Float64Array(k);
+  for (let i = 0; i < k; i++) { let s = b[i]; for (let m = 0; m < i; m++) s -= L[i][m] * z[m]; z[i] = s / L[i][i]; }
+  for (let i = k - 1; i >= 0; i--) { let s = z[i]; for (let m = i + 1; m < k; m++) s -= L[m][i] * x[m]; x[i] = s / L[i][i]; }
+  return x;
+}
+
+// MacKinnon (1994, 2010) response surfaces for the ADF test with one variable, as statsmodels
+// (adfvalues.py): p-value = Φ(polynomial in the statistic), critical value = polynomial in 1/n.
+const MACKINNON = {
+  c: { max: 2.74, min: -18.83, star: -1.61, small: [2.1659, 1.4412, 0.038269], large: [1.7339, 0.93202, -0.12745, -0.010368],
+    crit: [[-3.43035, -6.5393, -16.786, -79.433], [-2.86154, -2.8903, -4.234, -40.04], [-2.56677, -1.5384, -2.809, 0]] },
+  ct: { max: 0.7, min: -16.18, star: -2.89, small: [3.2512, 1.6047, 0.049588], large: [2.5261, 0.61654, -0.37956, -0.060285],
+    crit: [[-3.95877, -9.0531, -28.428, -134.155], [-3.41049, -4.3904, -9.036, -45.374], [-3.12705, -2.5856, -3.925, -22.38]] },
+};
+const poly = (c, x) => c.reduceRight((acc, a) => acc * x + a, 0);   // c[0] + c[1] x + c[2] x² + …
+
+export function mackinnonP(stat, regression = "c") {
+  const m = MACKINNON[regression];
+  if (stat > m.max) return 1;
+  if (stat < m.min) return 0;
+  return normCdf(poly(stat <= m.star ? m.small : m.large, stat));
+}
+
+export function mackinnonCrit(regression, nobs) {
+  return MACKINNON[regression].crit.map((c) => poly(c, 1 / nobs));
+}
+
+// Augmented Dickey-Fuller test, as statsmodels adfuller(x, regression, autolag="AIC"):
+//   Δx_t = α (+ β t) + γ x_{t−1} + Σ_{j=1..p} δ_j Δx_{t−j} + ε_t,   H0: γ = 0 (unit root).
+// The lag p minimises the AIC over 0 … maxlag = ⌈12 (n/100)^{1/4}⌉ on a common sample, then the
+// regression is re-estimated with p lags on all the observations available. The statistic is the
+// t-ratio of γ; p-value and critical values from MacKinnon. regression: "c" or "ct".
+export function adf(x, regression = "c", maxlag = null) {
+  const n0 = x.length, ntrend = regression === "ct" ? 2 : 1;
+  if (maxlag == null) maxlag = Math.min(Math.floor(n0 / 2) - ntrend - 1, Math.ceil(12 * Math.pow(n0 / 100, 0.25)));
+  if (!(maxlag >= 0) || n0 < 10) return null;
+  const dx = new Float64Array(n0 - 1);
+  for (let i = 0; i < n0 - 1; i++) dx[i] = x[i + 1] - x[i];
+  // Design on rows j = L … n0−2 of dx, with P lagged differences. The trend is scaled and the level
+  // centred: with a constant in the regression this changes neither the residuals nor the t-ratio
+  // of γ, and it keeps the normal equations well conditioned.
+  const design = (L, P) => {
+    const nobs = n0 - 1 - L, cols = [], y = dx.subarray(L);
+    cols.push(new Float64Array(nobs).fill(1));
+    if (ntrend === 2) cols.push(Float64Array.from({ length: nobs }, (_, i) => (i + 1) / nobs - 0.5));
+    let mu = 0;
+    for (let i = 0; i < nobs; i++) mu += x[L + i];
+    mu /= nobs;
+    cols.push(Float64Array.from({ length: nobs }, (_, i) => x[L + i] - mu));
+    for (let k = 1; k <= P; k++) cols.push(dx.slice(L - k, L - k + nobs));
+    return { cols, y, nobs };
+  };
+  // lag selection: nested models, one set of cross-products
+  const full = design(maxlag, maxlag), cp = crossProducts(full.cols, full.y);
+  let best = 0, bestIC = Infinity;
+  for (let p = 0; p <= maxlag; p++) {
+    const k = ntrend + 1 + p, L = cholesky(cp.G, k);
+    if (!L) break;
+    const b = cholSolve(L, cp.h.subarray(0, k));
+    let ssr = cp.yy;
+    for (let a = 0; a < k; a++) ssr -= b[a] * cp.h[a];
+    const ic = full.nobs * Math.log(ssr / full.nobs) + 2 * k;
+    if (ic < bestIC) { bestIC = ic; best = p; }
+  }
+  // final regression with the chosen lag
+  const d = design(best, best), k = d.cols.length, c2 = crossProducts(d.cols, d.y), L = cholesky(c2.G, k);
+  if (!L) return null;
+  const b = cholSolve(L, c2.h);
+  let ssr = 0;
+  for (let i = 0; i < d.nobs; i++) {
+    let e = d.y[i];
+    for (let a = 0; a < k; a++) e -= b[a] * d.cols[a][i];
+    ssr += e * e;
+  }
+  const g = ntrend, unit = new Float64Array(k); unit[g] = 1;
+  const vg = cholSolve(L, unit)[g] * ssr / (d.nobs - k);
+  const stat = b[g] / Math.sqrt(vg);
+  const crit = mackinnonCrit(regression, d.nobs);
+  return { stat, p: mackinnonP(stat, regression), lags: best, nobs: d.nobs, crit: { 1: crit[0], 5: crit[1], 10: crit[2] }, regression };
+}
+
+// KPSS test, as statsmodels kpss(x, regression, nlags="auto"):
+//   x_t = (β t +) r_t + u_t, r_t random walk,   H0: var of the random-walk innovations = 0 (stationary).
+// η = Σ S_t² / (n² s²), S_t partial sums of the residuals of x on a constant (and a trend),
+// s² Newey-West long-run variance with the Bartlett kernel and the lag of Hobijn, Franses and
+// Ooms (1998). The p-value is interpolated in the table of Kwiatkowski et al. (1992), so it is
+// bounded to [0.01, 0.10]: `bound` says when the true value lies beyond.
+export function kpss(x, regression = "c") {
+  const n = x.length;
+  if (n < 10) return null;
+  const e = new Float64Array(n);
+  if (regression === "ct") {
+    const t = Float64Array.from({ length: n }, (_, i) => i + 1), { slope, intercept } = linreg(t, x);
+    for (let i = 0; i < n; i++) e[i] = x[i] - intercept - slope * t[i];
+  } else {
+    const m = mean(x);
+    for (let i = 0; i < n; i++) e[i] = x[i] - m;
+  }
+  const gamma = (i) => { let s = 0; for (let t = i; t < n; t++) s += e[t] * e[t - i]; return s; };
+  // automatic bandwidth (Hobijn et al., 1998)
+  const covlags = Math.floor(Math.pow(n, 2 / 9));
+  let s0 = gamma(0) / n, s1 = 0;
+  for (let i = 1; i <= covlags; i++) { const g = gamma(i) / (n / 2); s0 += g; s1 += i * g; }
+  const sh = s1 / s0;
+  const lags = Math.min(n - 1, Math.max(0, Math.floor(1.1447 * Math.pow(sh * sh, 1 / 3) * Math.pow(n, 1 / 3))));
+  let lrv = gamma(0);
+  for (let i = 1; i <= lags; i++) lrv += 2 * gamma(i) * (1 - i / (lags + 1));
+  lrv /= n;
+  let S = 0, eta = 0;
+  for (let i = 0; i < n; i++) { S += e[i]; eta += S * S; }
+  const stat = eta / (n * n) / lrv;
+  const crit = regression === "ct" ? [0.119, 0.146, 0.176, 0.216] : [0.347, 0.463, 0.574, 0.739], pv = [0.10, 0.05, 0.025, 0.01];
+  let p, bound = "";
+  if (stat <= crit[0]) { p = pv[0]; if (stat < crit[0]) bound = ">"; }
+  else if (stat >= crit[3]) { p = pv[3]; if (stat > crit[3]) bound = "<"; }
+  else {
+    let j = 0; while (stat > crit[j + 1]) j++;
+    p = pv[j] + (pv[j + 1] - pv[j]) * (stat - crit[j]) / (crit[j + 1] - crit[j]);
+  }
+  return { stat, p, bound, lags, nobs: n, crit: { 10: crit[0], 5: crit[1], 2.5: crit[2], 1: crit[3] }, regression };
+}
