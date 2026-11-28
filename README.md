@@ -43,7 +43,8 @@ python3 tests/test_stats.py && python3 tests/check_site.py
   Inter (controls), served by the site. Chart colours: blue observed, red / orange fitted
   models, grey references.
 - Financial safeguards: autocorrelation bands and portmanteau test robust to heteroskedasticity,
-  trend estimated on past data only as an option (with a note on spurious mean reversion),
+  log price shown as a random walk with drift (forecast cone estimated on past data only,
+  variance ratio of Lo and MacKinlay) instead of a fitted trend with fixed bands,
   standard-error band on the rolling mean, number of non-overlapping windows for rolling
   returns, normality tests on EWMA-standardised returns as an option, daily annualisation with
   the observed number of returns per year, VaR / CVaR reported as losses, small-sample warning.

@@ -515,24 +515,36 @@ export function ewmaVol(x, lambda = 0.94, init = 30) {
   return out;
 }
 
-// Linear trend of y on x estimated at each date with the observations up to that date only
-// (no look-ahead). Returns the fitted value, residual and residual s.d. at each date, NaN
-// before `minObs` observations.
-export function expandingTrend(x, y, minObs = 60) {
-  const n = x.length, x0 = x[0], y0 = y[0];
-  const fit = new Float64Array(n).fill(NaN), sd = new Float64Array(n).fill(NaN);
-  let sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
-  for (let t = 0; t < n; t++) {
-    const a = x[t] - x0, b = y[t] - y0;   // centred on the first point for accuracy
-    sx += a; sy += b; sxx += a * a; sxy += a * b; syy += b * b;
-    const k = t + 1;
-    if (k < Math.max(minObs, 3)) continue;
-    const vx = sxx - sx * sx / k, cxy = sxy - sx * sy / k, vy = syy - sy * sy / k;
-    const slope = cxy / vx, icpt = sy / k - slope * sx / k;
-    fit[t] = y0 + icpt + slope * a;
-    sd[t] = Math.sqrt(Math.max(0, vy - slope * cxy) / (k - 2));
+// Variance ratio of Lo and MacKinlay (1988) on log prices lp, for each horizon h (in periods):
+//   VR(h) = σ²_c(h) / σ²_a, with σ²_a the variance of one-period changes and σ²_c(h) the variance of
+//   overlapping h-period changes, both bias-corrected:
+//   σ²_c(h) = Σ_{t≥h} (lp_t − lp_{t−h} − h μ̂)² / m,  m = h (n − h + 1)(1 − h/n),  n one-period changes.
+// Under a random walk VR(h) = 1 at every horizon; mean reversion gives VR < 1, momentum VR > 1.
+// se is the standard error of VR(h) robust to heteroskedasticity, √(θ*(h)/n):
+//   θ*(h) = Σ_{j=1}^{h−1} [2(h − j)/h]² δ̂_j,  δ̂_j = n Σ_t d_t² d_{t−j}² / (Σ_t d_t²)²,  d_t = Δlp_t − μ̂.
+// Matches arch.unitroot.VarianceRatio(lp, h, trend="c", debiased=True, robust=True, overlap=True).
+export function varianceRatio(lp, hs) {
+  const n = lp.length - 1;
+  const d = new Float64Array(n);
+  for (let t = 0; t < n; t++) d[t] = lp[t + 1] - lp[t];
+  const mu = (lp[n] - lp[0]) / n;
+  let ss = 0;
+  for (let t = 0; t < n; t++) { d[t] -= mu; ss += d[t] * d[t]; }
+  const s2a = ss / (n - 1), hmax = Math.max(...hs);
+  const delta = new Float64Array(hmax), d2 = d.map((v) => v * v);
+  for (let j = 1; j < hmax; j++) {
+    let a = 0;
+    for (let t = j; t < n; t++) a += d2[t] * d2[t - j];
+    delta[j] = n * a / (ss * ss);
   }
-  return { fit, sd };
+  return hs.filter((h) => h >= 1 && h < n).map((h) => {
+    let a = 0;
+    for (let t = h; t <= n; t++) { const e = lp[t] - lp[t - h] - h * mu; a += e * e; }
+    const m = h * (n - h + 1) * (1 - h / n);
+    let theta = 0;
+    for (let j = 1; j < h; j++) theta += (2 * (h - j) / h) ** 2 * delta[j];
+    return { h, vr: a / m / s2a, se: Math.sqrt(theta / n) };
+  });
 }
 
 // ------------------------------------------------------------------ unit-root and stationarity tests

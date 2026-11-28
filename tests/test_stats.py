@@ -36,7 +36,7 @@ const out = {};
 const unitRoot = (r) => ({ adf_c: S.adf(r, "c"), adf_ct: S.adf(r, "ct"), kpss_c: S.kpss(r, "c"), kpss_ct: S.kpss(r, "ct") });
 for (const [name, x] of Object.entries(cases)) {
   const r = Float64Array.from(x);
-  if (name.startsWith("lvl_")) { out[name] = { ur: unitRoot(r) }; continue; }
+  if (name.startsWith("lvl_")) { out[name] = { ur: unitRoot(r), vr: S.varianceRatio(r, [2, 5, 12, 40]) }; continue; }
   const sf = S.studentFit(r), sx = S.studentFitFixed(r);
   const rm = S.rollingMoments(r, 60);
   const half = Math.floor(r.length / 2);
@@ -55,8 +55,6 @@ for (const [name, x] of Object.entries(cases)) {
     rc: Array.from(rc.slice(-5)),
     acfr: S.acfRobust(r, 5), lbr: S.ljungBoxRobust(r, 5),
     ewma: Array.from(S.ewmaVol(r, 0.94, 30).slice(-5)),
-    et: (() => { const xs = Float64Array.from(r, (_, i) => i * 1.4), ys = Float64Array.from(r, (v, i) => Math.log(100) + 0.0003 * i + 0.3 * v); const e = S.expandingTrend(xs, ys, 60);
-      return { fit: [e.fit[59], e.fit[200], e.fit[r.length - 1]], sd: [e.sd[59], e.sd[200], e.sd[r.length - 1]] }; })(),
     ppf: [0.001, 0.025, 0.5, 0.9, 0.999999].map(S.normPpf),
     cdf: [-8, -3, 0, 1.5].map(v => S.normCdf(v)),
     lgamma: [0.3, 1.5, 7.2, 150].map(S.lgamma),
@@ -180,12 +178,7 @@ def main() -> int:
         for v in x:
             sig.append(np.sqrt(s2e)); s2e = 0.94 * s2e + 0.06 * v * v
         close(f"{p} EWMA volatility", j["ewma"], sig[-5:], rtol=1e-9)
-        xs = np.arange(len(x)) * 1.4; ys = np.log(100) + 0.0003 * np.arange(len(x)) + 0.3 * x
-        for idx, t in enumerate([59, 200, len(x) - 1]):
-            b1, b0 = np.polyfit(xs[:t + 1], ys[:t + 1], 1)
-            res = ys[:t + 1] - (b0 + b1 * xs[:t + 1])
-            close(f"{p} expanding trend fit t={t}", j["et"]["fit"][idx], b0 + b1 * xs[t], rtol=1e-9)
-            close(f"{p} expanding trend sd t={t}", j["et"]["sd"][idx], res.std(ddof=2), rtol=1e-6)
+
 
     # unit-root (ADF) and stationarity (KPSS) tests, on returns and on log levels
     n_ur = 0
@@ -211,6 +204,16 @@ def main() -> int:
             close(f"{p} KPSS {reg} stat", k["stat"], ks, rtol=1e-8)
             close(f"{p} KPSS {reg} p", k["p"], kp, rtol=1e-10)
             n_ur += 7
+    # variance ratio (Lo-MacKinlay, overlapping, de-biased, robust) against arch
+    from arch.unitroot import VarianceRatio
+    for name, ser in levels.items():
+        x = ser.to_numpy()
+        for row in js[name]["vr"]:
+            v = VarianceRatio(x, lags=row["h"], trend="c", debiased=True, robust=True, overlap=True)
+            v.stat  # computes
+            close(f"[{name}] VR({row['h']})", row["vr"], v.vr, rtol=1e-9)
+            close(f"[{name}] VR({row['h']}) se", row["se"], np.sqrt(v._stat_variance / (len(x) - 1)), rtol=1e-9)
+            n_ur += 2
     from statsmodels.tsa.adfvalues import mackinnonp
     close("MacKinnon p-values", js["spi_daily"]["mkp"],
           [mackinnonp(v, regression=r, N=1) for v in [-20, -5, -3.1, -2, -1.61, -1, 0.5, 3] for r in ("c", "ct")], rtol=1e-5, atol=1e-12)

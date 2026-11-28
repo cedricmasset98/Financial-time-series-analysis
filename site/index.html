@@ -106,20 +106,24 @@
       </section>
 
       <section class="panel" data-panel="trend">
-        <label class="inline">Trend estimated on
-          <select id="tm">
-            <option value="full">the whole period (look-ahead)</option>
-            <option value="past">past data only, at each date</option>
-          </select></label>
+        <label class="inline">Forecast from <input id="orig" type="date"></label>
         <figure class="fig"><figcaption id="cap-c-trend"></figcaption><div class="chart" id="c-trend"></div></figure>
         <figure class="fig"><figcaption id="cap-c-z"></figcaption><div class="chart short" id="c-z"></div></figure>
-        <p class="note">Under a geometric Brownian motion, \(\ln S_t = \ln S_0 + \left(\mu - \tfrac{\sigma^2}{2}\right) t + \sigma W_t\):
-          the log price is a random walk with drift, and the slope of the trend estimates \(\mu - \sigma^2/2\).
-          Two cautions. (1) Estimated on the whole period, the trend uses information from the future
-          (look-ahead bias); choose "past data only" to see what could have been known at each date.
-          (2) Detrending a random walk produces deviations that <em>look</em> mean-reverting even when they
-          are not (Nelson and Kang, 1981): a high \(z_t\) is not, on its own, evidence of over-valuation, and
-          the bands are not confidence intervals for future prices.</p>
+        <p class="note">Under a geometric Brownian motion, \(\ln P_t = \ln P_0 + \left(\mu - \tfrac{\sigma^2}{2}\right) t + \sigma W_t\):
+          the log price is a random walk with drift, as the tests of section 3.1 find. A shock is permanent, nothing pulls
+          the price back to a line, and the uncertainty grows with the horizon. The forecast made at the origin is
+          \(\ln P_0 + \hat\mu h\), where \(\hat\mu\) and \(\hat\sigma\) are the mean and standard deviation of the \(N\) log returns
+          before the origin (by default ten years before the end; nothing after the origin is used). The cone is
+          \(\pm z\,\hat\sigma\sqrt{h\,(1 + h/N)}\): the term \(h\) is the accumulation of shocks, the term \(h^2/N\) the error on the
+          estimated drift, which dominates at long horizons. The cone assumes normal, independent returns: volatility
+          clusters and fat tails make the price leave it more often than 5 % of the time in crises. A line fitted
+          through the whole history with bands of constant width would describe a price that returns to its trend; for a
+          random walk such deviations only look mean-reverting (Nelson and Kang, 1981). The second chart checks the
+          random walk directly with the variance ratio of Lo and MacKinlay (1988),
+          \(\mathrm{VR}(h) = \widehat{\mathrm{Var}}(\ln P_{t} - \ln P_{t-h}) / \big(h\,\widehat{\mathrm{Var}}(\ln P_{t} - \ln P_{t-1})\big)\),
+          from overlapping \(h\)-period changes: it equals 1 at every horizon for a random walk, falls below 1 when
+          prices revert to a trend and rises above 1 with momentum. The grey band uses standard errors robust to
+          heteroskedasticity. Long horizons rest on few independent periods, so their points are noisy.</p>
       </section>
 
       <section class="panel" data-panel="returns">

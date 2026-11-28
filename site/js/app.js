@@ -20,7 +20,7 @@ const INK = "#191919", INK2 = "#5e5e5e", GRID = "#e7e7e7", AXIS = "#c2c2c2";
 
 // The analyses, grouped in numbered sections like an article.
 const SECTIONS = [
-  { name: "Prices", tabs: [["price", "Price and drawdown"], ["trend", "Log-price trend"]] },
+  { name: "Prices", tabs: [["price", "Price and drawdown"], ["trend", "Random walk"]] },
   { name: "Distribution", tabs: [["returns", "Returns"], ["normality", "Normality"], ["stats", "Statistics"]] },
   { name: "Time dependence", tabs: [["stationarity", "Stationarity"], ["acf", "Autocorrelation"], ["moments", "Rolling moments"], ["corr", "Correlation"]] },
   { name: "Long horizon", tabs: [["compare", "Cumulative return"], ["rolling", "Rolling return"]] },
@@ -45,7 +45,7 @@ const slots = new Map();       // asset id → colour slot in the comparison cha
 
 const DEFAULTS = {
   asset: "spi", series: "tr", ccy: "local", from: "", to: "", freq: "D", ret: "simple",
-  tab: "price", log: false, tm: "full", ewma: false, nlags: 20, mwin: 0, horizon: 1, cmp: [], cor: [], ca: "", cb: "", cw: 0,
+  tab: "price", log: false, orig: "", ewma: false, nlags: 20, mwin: 0, horizon: 1, cmp: [], cor: [], ca: "", cb: "", cw: 0,
 };
 
 function readURL() {
@@ -292,37 +292,59 @@ const TABS = {
   },
 
   async trend(s) {
-    const days = s.t.map((ms) => (ms - s.t[0]) / DAY), lp = Array.from(s.v, Math.log);
-    const past = state.tm === "past";
-    let fit, sd, slopeTxt;
-    if (past) {
-      // trend re-estimated at each date with the data available then (no look-ahead)
-      const e = S.expandingTrend(days, lp, Math.max(60, Math.round(2 * ppyOf(s))));
-      fit = Array.from(e.fit); sd = Array.from(e.sd);
-      slopeTxt = "Trend estimated with the data up to each date";
-    } else {
-      const { slope, intercept } = S.linreg(days, lp);
-      fit = days.map((d) => intercept + slope * d);
-      const one = S.std(lp.map((v, i) => v - fit[i]));
-      sd = fit.map(() => one);
-      slopeTxt = `Trend <i>a</i> + <i>b t</i>, slope ${pct(slope * 365.25, 2)} per year`;
+    // Random walk with drift for the log price: ln P_{t+h} = ln P_t + μ h + (sum of h shocks of s.d. σ).
+    // μ and σ are estimated on the data up to the forecast origin only (no look-ahead).
+    const lp = Float64Array.from(s.v, Math.log), n = lp.length, ppy = ppyOf(s);
+    const minEst = Math.max(10, Math.round(2 * ppy));
+    if (n < minEst + 3) {
+      clear("c-trend", "Not enough data: the forecast needs at least two years before its origin and a few dates after it.");
+      return clear("c-z", "");
     }
-    const nan = (v) => (Number.isFinite(v) ? v : null);
-    const band = (k, fill, name) => [
-      { x: s.t, y: fit.map((f, i) => nan(f + k * sd[i])), mode: "lines", line: { width: 0 }, hoverinfo: "skip", showlegend: false },
-      { x: s.t, y: fit.map((f, i) => nan(f - k * sd[i])), mode: "lines", line: { width: 0 }, fill: "tonexty", fillcolor: fill, name, hoverinfo: "skip" },
+    const end = s.t[n - 1], lo = s.t[minEst], hi = s.t[n - 3];
+    const asked = state.orig ? Date.parse(state.orig + "T00:00:00Z") : end - 10 * 365.25 * DAY;
+    const target = Math.min(Math.max(asked, lo), hi);
+    let i0 = minEst; while (i0 < n - 3 && s.t[i0 + 1] <= target) i0++;
+    $("orig").min = iso(lo); $("orig").max = iso(hi); $("orig").value = iso(s.t[i0]);
+    const N = i0, mu = (lp[i0] - lp[0]) / N;
+    let ss = 0; for (let t = 1; t <= i0; t++) ss += (lp[t] - lp[t - 1] - mu) ** 2;
+    const sig = Math.sqrt(ss / (N - 1));
+    // forecast variance at horizon h: shocks σ² h, plus the error on the estimated drift (σ²/N) h²
+    const x = s.t.slice(i0), h = x.map((_, k) => k), centre = h.map((k) => lp[i0] + mu * k);
+    const sd = h.map((k) => sig * Math.sqrt(k * (1 + k / N)));
+    const outside = h.filter((k) => k > 0 && Math.abs(lp[i0 + k] - centre[k]) > 1.96 * sd[k]).length / (h.length - 1);
+    const band = (z, fill, name) => [
+      { x, y: centre.map((c, k) => c + z * sd[k]), mode: "lines", line: { width: 0 }, hoverinfo: "skip", showlegend: false },
+      { x, y: centre.map((c, k) => c - z * sd[k]), mode: "lines", line: { width: 0 }, fill: "tonexty", fillcolor: fill, name, legendrank: z > 1.5 ? 4 : 3, hoverinfo: "skip" },
     ];
     plot("c-trend", [
-      ...band(2, "rgba(200,48,47,0.06)", "±2 σ<sub>ε</sub>"), ...band(1, "rgba(200,48,47,0.12)", "±1 σ<sub>ε</sub>"),
-      { x: s.t, y: lp, mode: "lines", line: { color: BLUE, width: 1.3 }, name: "ln <i>P<sub>t</sub></i>", hovertemplate: "ln P %{y:.3f}<extra></extra>" },
-      { x: s.t, y: fit.map(nan), mode: "lines", line: { color: MODEL, width: 2, dash: "dash" }, name: slopeTxt, hovertemplate: "trend %{y:.3f}<extra></extra>" },
-    ], layout(`Log price and linear trend ${past ? "estimated on past data only" : "estimated on the whole period (look-ahead)"} — ${s.meta.name}`, { yaxis: axis({ title: { text: M("\\ln P_t") } }) }));
-    const z = lp.map((v, i) => nan((v - fit[i]) / sd[i]));
-    plot("c-z", [{ x: s.t, y: z, mode: "lines", line: { color: BLUE, width: 1.2 }, name: "z", hovertemplate: "%{y:.2f}σ<extra></extra>" }],
-      layout(`Distance from the trend in standard deviations, ${H("z_t = \\big(\\ln P_t - \\widehat{\\ln P_t}\\big)/\\hat\\sigma_\\varepsilon")}`, {
-        showlegend: false, yaxis: axis({ title: { text: M("z_t") }, zeroline: true, zerolinecolor: AXIS }),
-        shapes: [hline(1, AXIS, "dash"), hline(-1, AXIS, "dash"), hline(2, AXIS, "dot"), hline(-2, AXIS, "dot")],
-      }));
+      ...band(1.96, "rgba(200,48,47,0.08)", "95 % cone"), ...band(1, "rgba(200,48,47,0.16)", "68 % cone"),
+      { x: s.t, y: Array.from(lp), mode: "lines", line: { color: BLUE, width: 1.3 }, name: "ln <i>P<sub>t</sub></i>", legendrank: 1, hovertemplate: "ln P %{y:.3f}<extra></extra>" },
+      { x, y: centre, mode: "lines", line: { color: MODEL, width: 2, dash: "dash" }, name: "Expected path: ln <i>P</i><sub>0</sub> + drift × <i>h</i>", legendrank: 2, hovertemplate: "expected %{y:.3f}<extra></extra>" },
+    ], layout(`Random walk with drift: forecast from ${fmtDate(x[0])}, estimated on the ${(N / ppy).toFixed(1)} years before (drift ${pct(mu * ppy, 1)} p.a., volatility ${pct(sig * Math.sqrt(ppy), 1)} p.a.). The observed path lies outside the 95 % cone on ${pct(outside, 0)} of the dates`, {
+      yaxis: axis({ title: { text: M("\\ln P_t") } }), shapes: [vline(x[0], INK2, "dot")],
+      legend: { ...layout("").legend, traceorder: "normal" },
+    }));
+    // variance ratio: annualised volatility of h-period changes, flat under a random walk
+    const hmax = Math.max(2, Math.floor((n - 1) / 5)), hs = [];
+    for (let v = 1; v <= hmax; v = Math.max(v + 1, Math.round(v * 1.25))) hs.push(v);
+    if (hs[hs.length - 1] !== hmax) hs.push(hmax);
+    const vr = S.varianceRatio(lp, hs);
+    const d1 = new Float64Array(n - 1); for (let t = 1; t < n; t++) d1[t - 1] = lp[t] - lp[t - 1];
+    const vol = S.std(d1) * Math.sqrt(ppy), yrs = vr.map((v) => v.h / ppy);
+    const marks = [[1 / 252, "1 d"], [1 / 52, "1 w"], [1 / 12, "1 m"], [0.25, "3 m"], [1, "1 y"], [2, "2 y"], [5, "5 y"], [10, "10 y"], [20, "20 y"]]
+      .filter(([v]) => v >= yrs[0] * 0.98 && v <= yrs[yrs.length - 1] * 1.02);
+    const ticks = { tickvals: marks.map((m) => m[0]), ticktext: marks.map((m) => m[1]) };
+    const bound = (z) => vr.map((v) => vol * Math.sqrt(Math.max(0, 1 + z * 1.96 * v.se)));
+    plot("c-z", [
+      { x: yrs, y: bound(1), mode: "lines", line: { width: 0 }, hoverinfo: "skip", showlegend: false },
+      { x: yrs, y: bound(-1), mode: "lines", line: { width: 0 }, fill: "tonexty", fillcolor: "rgba(138,138,138,0.18)", name: "95 % band under a random walk (robust)", hoverinfo: "skip" },
+      { x: [yrs[0], yrs[yrs.length - 1]], y: [vol, vol], mode: "lines", line: { color: MODEL, width: 2, dash: "dash" }, name: "Random walk: same volatility at every horizon", hoverinfo: "skip" },
+      { x: yrs, y: vr.map((v) => vol * Math.sqrt(v.vr)), mode: "lines+markers", line: { color: BLUE, width: 1.5 }, marker: { size: 6, color: BLUE }, name: "Observed",
+        customdata: vr.map((v) => [v.h, v.vr]), hovertemplate: "%{customdata[0]} periods: %{y:.1%} p.a. (VR %{customdata[1]:.2f})<extra></extra>" },
+    ], layout(`Annualised volatility of ${H("h")}-period log changes, ${H("\\hat\\sigma\\sqrt{q\\,\\mathrm{VR}(h)}")} — below the line: mean reversion; above: momentum`, {
+      hovermode: "closest", xaxis: axis({ type: "log", title: { text: M("\\text{Horizon } h") }, ...ticks }),
+      yaxis: axis({ tickformat: ".0%", rangemode: "tozero", title: { text: "Annualised volatility" } }),
+    }));
   },
 
   async returns(s) {
@@ -718,7 +740,7 @@ function syncControls() {
   $("freq").value = state.freq; $("ret").value = state.ret;
   $("logscale").checked = $("cmp-log").checked = state.log;
   $("nlags").value = state.nlags; $("horizon").value = String(state.horizon);
-  $("tm").value = state.tm === "past" ? "past" : "full"; $("ewma").checked = state.ewma;
+  $("ewma").checked = state.ewma;
   for (const p of document.querySelectorAll(".panel")) p.classList.toggle("active", p.dataset.panel === state.tab);
   syncNav();
 }
@@ -791,7 +813,7 @@ function bind() {
   $("freq").addEventListener("change", (e) => set({ freq: e.target.value, mwin: 0, cw: 0 }));
   $("ret").addEventListener("change", (e) => set({ ret: e.target.value }));
   $("logscale").addEventListener("change", (e) => set({ log: e.target.checked }));
-  $("tm").addEventListener("change", (e) => set({ tm: e.target.value }));
+  $("orig").addEventListener("change", (e) => set({ orig: e.target.value }));
   $("ewma").addEventListener("change", (e) => set({ ewma: e.target.checked }));
   $("cmp-log").addEventListener("change", (e) => set({ log: e.target.checked }));
   $("cmp-warn").addEventListener("click", (e) => { if (e.target.closest("button[data-ccy]")) set({ ccy: "CHF" }); });
