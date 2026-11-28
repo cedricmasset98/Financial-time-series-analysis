@@ -565,6 +565,14 @@ const TABS = {
       const g = yrs > 0 ? (y[y.length - 1]) ** (1 / yrs) - 1 : NaN;
       traces.push({ x, y, mode: "lines", line: { color: colour(s.id), width: 2 }, name: `${shortName(s.meta)} · ${s.meta.kind} · ${s.ccy} · ${pct(g, 1)} p.a.`, hovertemplate: `${shortName(s.meta)} %{y:.3f}<extra></extra>` });
     }
+    // cumulative returns in different currencies are not the experience of any single investor
+    const ccys = [...new Set(list.filter((s) => s.t.length).map((s) => s.ccy))], warn = $("cmp-warn");
+    warn.hidden = ccys.length < 2;
+    if (ccys.length > 1) {
+      warn.innerHTML = `<b>Different currencies.</b> These series are in ${ccys.join(", ")}: each curve is the return of an investor
+        in that currency, so the gaps between them mix the markets and the exchange rates.` +
+        (state.ccy !== "CHF" ? ` <button type="button" data-ccy="CHF">Convert all to CHF</button>` : "");
+    }
     if (!traces.length) return clear("c-cmp", "The selected assets have no period in common.");
     plot("c-cmp", traces, layout(`Growth of 1 from ${fmtDate(start)}`, { yaxis: axis({ type: state.log ? "log" : "linear", title: { text: "Value of 1 invested" } }) }));
   },
@@ -782,6 +790,7 @@ function bind() {
   $("tm").addEventListener("change", (e) => set({ tm: e.target.value }));
   $("ewma").addEventListener("change", (e) => set({ ewma: e.target.checked }));
   $("cmp-log").addEventListener("change", (e) => set({ log: e.target.checked }));
+  $("cmp-warn").addEventListener("click", (e) => { if (e.target.closest("button[data-ccy]")) set({ ccy: "CHF" }); });
   $("nlags").addEventListener("change", (e) => set({ nlags: Math.max(5, Math.min(60, Number(e.target.value) || 20)) }));
   $("mwin").addEventListener("change", (e) => set({ mwin: Math.max(5, Number(e.target.value) || 0) }));
   $("horizon").addEventListener("change", (e) => set({ horizon: Number(e.target.value) }));
