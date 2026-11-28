@@ -38,7 +38,7 @@ python3 tests/test_stats.py && python3 tests/check_site.py
   frequency (the app said "days" whatever the frequency).
 - Cumulative returns start at 1 on a common date; PR / TR and currency are shown for each series.
 - Formulas are typeset with MathJax (LaTeX fonts) in the notes, the tables and the charts:
-  write `\\( … \\)` in HTML and `M("…")` (rendered as `$…$` by Plotly) in chart labels.
+  write `\( … \)` in HTML and `M("…")` (rendered as `$…$` by Plotly) in chart labels.
 - Added: ACF of squared and absolute returns, Ljung-Box tests, annualised statistics, a CHF
   switch for every asset, links that reopen a given view.
 
