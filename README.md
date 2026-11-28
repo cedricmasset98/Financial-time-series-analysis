@@ -51,6 +51,9 @@ python3 tests/test_stats.py && python3 tests/check_site.py
   write `\( … \)` in HTML and `M("…")` (rendered as `$…$` by Plotly) in chart labels.
 - Added: ACF of squared and absolute returns, Ljung-Box tests, annualised statistics, a CHF
   switch for every asset, links that reopen a given view.
+- Stationarity (section 3.1): augmented Dickey-Fuller (lag by AIC, MacKinnon p-values) and KPSS
+  (automatic bandwidth) on the log level and on returns, with a joint reading of the two tests;
+  both match statsmodels `adfuller` and `kpss` to the lag and to 1e-7.
 
 US prices (VT, EEM, BRK-B) come from the `eodhd-us` release of market-data; the build
 downloads the shards it needs with `gh`, which must have read access to market-data.

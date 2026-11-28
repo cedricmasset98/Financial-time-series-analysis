@@ -16,13 +16,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import warnings
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from scipy import stats
 from statsmodels.stats.diagnostic import acorr_ljungbox, lilliefors
-from statsmodels.tsa.stattools import acf, pacf
+from statsmodels.tsa.stattools import acf, adfuller, kpss, pacf
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build" / "data"
@@ -32,8 +33,10 @@ import * as S from "./stats.mjs";
 import { readFileSync } from "node:fs";
 const cases = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const out = {};
+const unitRoot = (r) => ({ adf_c: S.adf(r, "c"), adf_ct: S.adf(r, "ct"), kpss_c: S.kpss(r, "c"), kpss_ct: S.kpss(r, "ct") });
 for (const [name, x] of Object.entries(cases)) {
   const r = Float64Array.from(x);
+  if (name.startsWith("lvl_")) { out[name] = { ur: unitRoot(r) }; continue; }
   const sf = S.studentFit(r), sx = S.studentFitFixed(r);
   const rm = S.rollingMoments(r, 60);
   const half = Math.floor(r.length / 2);
@@ -58,6 +61,8 @@ for (const [name, x] of Object.entries(cases)) {
     cdf: [-8, -3, 0, 1.5].map(v => S.normCdf(v)),
     lgamma: [0.3, 1.5, 7.2, 150].map(S.lgamma),
     chi2: [[3, 2], [25, 10], [80, 10]].map(([a, k]) => S.chi2Sf(a, k)),
+    ur: unitRoot(r),
+    mkp: [-20, -5, -3.1, -2, -1.61, -1, 0.5, 3].flatMap((v) => [S.mackinnonP(v, "c"), S.mackinnonP(v, "ct")]),
   };
 }
 console.log(JSON.stringify(out));
@@ -98,7 +103,14 @@ def main() -> int:
         "vt_weekly_log": np.log(series("vt", "tr").resample("W").last()).diff().dropna(),
         "gold_monthly": series("gold", "price").resample("ME").last().pct_change().dropna(),
     }
-    cases = {k: v.to_numpy().tolist() for k, v in raw.items()}
+    levels = {
+        "lvl_spi_daily": np.log(series("spi", "tr")),
+        "lvl_vt_weekly": np.log(series("vt", "tr").resample("W").last()),
+        "lvl_gold_monthly": np.log(series("gold", "price").resample("ME").last()),
+        "lvl_smi_yearly": np.log(series("smi", "price").resample("YE").last()),
+        "lvl_usdchf_monthly": np.log(series("usdchf", "price").resample("ME").last()),
+    }
+    cases = {k: v.to_numpy().tolist() for k, v in {**raw, **levels}.items()}
     js = run_js(cases)
 
     for name, s in raw.items():
@@ -175,6 +187,34 @@ def main() -> int:
             close(f"{p} expanding trend fit t={t}", j["et"]["fit"][idx], b0 + b1 * xs[t], rtol=1e-9)
             close(f"{p} expanding trend sd t={t}", j["et"]["sd"][idx], res.std(ddof=2), rtol=1e-6)
 
+    # unit-root (ADF) and stationarity (KPSS) tests, on returns and on log levels
+    n_ur = 0
+    for name, ser in {**raw, **levels}.items():
+        x = ser.to_numpy(); u = js[name]["ur"]; p = f"[{name}]"
+        for reg in ("c", "ct"):
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", FutureWarning)   # adfuller's future result object
+                st, pv, lag, nobs, crit, _ = adfuller(x, regression=reg, autolag="AIC")
+            a = u[f"adf_{reg}"]
+            if a["lags"] != lag:
+                FAIL.append(f"{p} ADF {reg} lag js={a['lags']} py={lag}")
+            close(f"{p} ADF {reg} stat", a["stat"], st, rtol=1e-7)
+            close(f"{p} ADF {reg} p", a["p"], pv, rtol=1e-5, atol=1e-12)
+            close(f"{p} ADF {reg} nobs", a["nobs"], nobs)
+            close(f"{p} ADF {reg} 5% critical value", a["crit"]["5"], crit["5%"], rtol=1e-12)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")   # InterpolationWarning when p is outside the table
+                ks, kp, kl, kc = kpss(x, regression=reg, nlags="auto")
+            k = u[f"kpss_{reg}"]
+            if k["lags"] != kl:
+                FAIL.append(f"{p} KPSS {reg} lag js={k['lags']} py={kl}")
+            close(f"{p} KPSS {reg} stat", k["stat"], ks, rtol=1e-8)
+            close(f"{p} KPSS {reg} p", k["p"], kp, rtol=1e-10)
+            n_ur += 7
+    from statsmodels.tsa.adfvalues import mackinnonp
+    close("MacKinnon p-values", js["spi_daily"]["mkp"],
+          [mackinnonp(v, regression=r, N=1) for v in [-20, -5, -3.1, -2, -1.61, -1, 0.5, 3] for r in ("c", "ct")], rtol=1e-5, atol=1e-12)
+
     j = js["spi_daily"]
     close("normPpf", j["ppf"], stats.norm.ppf([0.001, 0.025, 0.5, 0.9, 0.999999]), rtol=2e-9, atol=1e-12)
     close("normCdf", j["cdf"], stats.norm.cdf([-8, -3, 0, 1.5]), rtol=2e-7)
@@ -182,7 +222,7 @@ def main() -> int:
     close("lgamma", j["lgamma"], gammaln([0.3, 1.5, 7.2, 150]), rtol=1e-12)
     close("chi2 sf", j["chi2"], [stats.chi2.sf(a, k) for a, k in [(3, 2), (25, 10), (80, 10)]], rtol=1e-9)
 
-    total = sum(1 for _ in raw) * 42 + 4
+    total = sum(1 for _ in raw) * 42 + 5 + n_ur
     if FAIL:
         print("FAILED:\n  " + "\n  ".join(FAIL))
         return 1

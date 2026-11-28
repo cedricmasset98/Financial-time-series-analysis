@@ -22,7 +22,7 @@ const INK = "#191919", INK2 = "#5e5e5e", GRID = "#e7e7e7", AXIS = "#c2c2c2";
 const SECTIONS = [
   { name: "Prices", tabs: [["price", "Price and drawdown"], ["trend", "Log-price trend"]] },
   { name: "Distribution", tabs: [["returns", "Returns"], ["normality", "Normality"], ["stats", "Statistics"]] },
-  { name: "Time dependence", tabs: [["acf", "Autocorrelation"], ["moments", "Rolling moments"], ["corr", "Correlation"]] },
+  { name: "Time dependence", tabs: [["stationarity", "Stationarity"], ["acf", "Autocorrelation"], ["moments", "Rolling moments"], ["corr", "Correlation"]] },
   { name: "Long horizon", tabs: [["compare", "Cumulative return"], ["rolling", "Rolling return"]] },
 ];
 const ORDER = SECTIONS.flatMap((sec, i) => sec.tabs.map(([id, label], j) => ({ id, label, sec: i, num: `${i + 1}.${j + 1}` })));
@@ -216,9 +216,11 @@ function setHTML(id, html) {
   if (MJ?.typesetPromise) MJ.typesetPromise([el]).catch((e) => console.error(e));
 }
 
-function table(caption, head, rows) {
-  const th = head.map((h) => `<th scope="col">${h}</th>`).join("");
-  const body = rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td>${c}</td>` : `<th scope="row">${c}</th>`)).join("")}</tr>`).join("");
+// align: optional string, one letter per column ("l" left, "r" right); numbers stay right-aligned
+function table(caption, head, rows, align = "") {
+  const cls = (i) => (align[i] === "l" ? ' class="l"' : "");
+  const th = head.map((h, i) => `<th scope="col"${cls(i)}>${h}</th>`).join("");
+  const body = rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td${cls(i)}>${c}</td>` : `<th scope="row">${c}</th>`)).join("")}</tr>`).join("");
   return `<table class="data"><caption><b>Table %NUM%</b> — ${caption}</caption><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
@@ -350,6 +352,57 @@ const TABS = {
         ["Student-t (MLE)", num(tf.df, 3), num(tf.loc), num(tf.scale), tf.df > 2 ? num(tf.scale * Math.sqrt(tf.df / (tf.df - 2))) : H("\\infty\\ (\\nu \\le 2)"), num(tf.loglik, 1)],
         ["Student-t (fixed mean and s.d.)", num(tx.df, 3), num(tx.loc), num(tx.scale), num(tx.sd), num(tx.loglik, 1)],
       ]));
+  },
+
+  async stationarity(s) {
+    const lp = Float64Array.from(s.v, Math.log), r = s.r;
+    const word = s.meta.unit === "rate" ? "rate" : s.meta.unit === "index" ? "level" : "price";
+    const DET = { c: "Constant", ct: "Constant and trend" };
+    const verdict = (rej) => (rej ? '<span class="reject">Reject</span>' : "Do not reject");
+    const pADF = (t) => pval(t.p);
+    const pKPSS = (t) => (t.bound === ">" ? "> 0.10" : t.bound === "<" ? "< 0.01" : t.p.toFixed(3));
+    const tests = {
+      lpC: S.adf(lp, "c"), lpCT: S.adf(lp, "ct"), lkC: S.kpss(lp, "c"), lkCT: S.kpss(lp, "ct"),
+      rC: S.adf(r, "c"), rkC: S.kpss(r, "c"),
+    };
+    const adfRow = (series, t) => (t
+      ? [series, `ADF — ${H("H_0")}: unit root`, DET[t.regression], String(t.lags), num(t.stat, 2), num(t.crit[5], 2), pADF(t), verdict(t.stat < t.crit[5])]
+      : [series, `ADF — ${H("H_0")}: unit root`, "—", "—", "—", "—", "—", "Too few observations"]);
+    const kpssRow = (series, t) => (t
+      ? [series, `KPSS — ${H("H_0")}: stationary`, DET[t.regression], String(t.lags), num(t.stat, 3), num(t.crit[5], 3), pKPSS(t), verdict(t.stat > t.crit[5])]
+      : [series, `KPSS — ${H("H_0")}: stationary`, "—", "—", "—", "—", "—", "Too few observations"]);
+    const LP = `Log&nbsp;${word}&nbsp;${H("\\ln P_t")}`, R = `Returns&nbsp;${H("r_t")}`;
+    setHTML("t-st", table(`Unit-root and stationarity tests — ${s.meta.name}, ${FREQ[state.freq]} data, ${fmtDate(s.t[0])} to ${fmtDate(s.t[s.t.length - 1])}`,
+      ["Series", "Test", "Deterministic terms", "Lags", "Statistic", "5 % critical value", "p-value", "At 5 %"], [
+        adfRow(LP, tests.lpC), adfRow(LP, tests.lpCT), kpssRow(LP, tests.lkC), kpssRow(LP, tests.lkCT),
+        adfRow(R, tests.rC), kpssRow(R, tests.rkC),
+      ], "lllrrrrr"));
+    // joint reading of ADF and KPSS: trend version for the log level, constant only for returns
+    const read = (a, k) => {
+      if (!a || !k) return "too few observations to conclude.";
+      const ra = a.stat < a.crit[5], rk = k.stat > k.crit[5];
+      const eq = (v) => (/^[<>]/.test(v) ? v : `= ${v}`);
+      const ps = `(ADF <i>p</i> ${eq(pADF(a))}; KPSS <i>p</i> ${eq(pKPSS(k))})`;
+      if (!ra && rk) return `ADF does not reject a unit root and KPSS rejects stationarity ${ps}: the series is integrated of order one, I(1).`;
+      if (ra && !rk) return `ADF rejects a unit root and KPSS does not reject stationarity ${ps}: the series is stationary, I(0).`;
+      if (ra && rk) return `both tests reject their null hypothesis ${ps}: the evidence conflicts, which often points to a break or to long memory.`;
+      return `neither test rejects ${ps}: the sample does not tell a unit root from a persistent stationary series.`;
+    };
+    setHTML("st-read", `<b>Reading.</b> <i>Log ${word}</i> (with a trend): ${read(tests.lpCT, tests.lkCT)}
+      <i>Returns</i> (constant only): ${read(tests.rC, tests.rkC)}`);
+    // the classic picture: the ACF of a unit-root series decays very slowly, the ACF of returns is near zero
+    const n = r.length, lags = Math.max(1, Math.min(40, Math.floor(n / 4))), ks = Array.from({ length: lags }, (_, i) => i + 1);
+    const band = 1.96 / Math.sqrt(n), nw = narrow(), dtick = nw || lags > 20 ? 5 : 1, lagTitle = { text: M("\\text{Lag } k") };
+    const bars = (vals, xa, ya) => ({ x: ks, y: Array.from(vals).slice(1), type: "bar", marker: { color: BLUE }, width: 0.5, xaxis: xa, yaxis: ya, showlegend: false, hovertemplate: "lag %{x}: %{y:.3f}<extra></extra>" });
+    const bandShapes = (xa, ya) => [band, -band].map((b) => ({ type: "line", xref: `${xa} domain`, yref: ya, x0: 0, x1: 1, y0: b, y1: b, line: { color: REF, width: 1, dash: "dot" } }));
+    const lay = layout(`Autocorrelation of the log ${word} and of the returns`, { showlegend: false, hovermode: "closest",
+      xaxis: axis({ type: "linear", domain: nw ? [0, 1] : [0, 0.46], title: nw ? undefined : lagTitle, dtick, anchor: "y" }),
+      xaxis2: axis({ type: "linear", domain: nw ? [0, 1] : [0.54, 1], title: lagTitle, dtick, anchor: "y2" }),
+      yaxis: axis({ title: { text: M("\\text{ACF of } \\ln P_t") }, range: [-0.2, 1.05], zeroline: true, zerolinecolor: AXIS, domain: nw ? [0.56, 1] : [0, 1], anchor: "x" }),
+      yaxis2: axis({ title: { text: M("\\text{ACF of } r_t") }, anchor: "x2", zeroline: true, zerolinecolor: AXIS, domain: nw ? [0, 0.44] : [0, 1] }),
+      shapes: [...bandShapes("x", "y"), ...bandShapes("x2", "y2")] });
+    if (nw) lay._height = 560;
+    plot("c-st", [bars(S.acf(lp, lags), "x", "y"), bars(S.acf(r, lags), "x2", "y2")], lay);
   },
 
   async acf(s) {
@@ -783,6 +836,7 @@ async function render() {
     if (state.tab === "about") return about();
     if (n < 10 && !["compare", "corr"].includes(state.tab)) {
       for (const el of document.querySelectorAll(`.panel.active .chart`)) clear(el.id, "Too few observations for this period and frequency.");
+      for (const el of document.querySelectorAll(`.panel.active .table-wrap, .panel.active .prose[id]`)) el.innerHTML = "";
       return;
     }
     await TABS[state.tab](s);

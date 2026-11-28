@@ -157,6 +157,7 @@ table.data th:last-child, table.data td:last-child { padding-right: 0; }
 table.data thead th { font-weight: 600; }
 table.data tbody th { font-weight: 400; }
 .reject { font-weight: 600; }
+table.data th.l, table.data td.l { text-align: left; }
 
 /* ---------------------------------------------------------------- asset pickers */
 
