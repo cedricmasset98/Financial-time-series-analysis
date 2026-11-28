@@ -37,6 +37,11 @@ python3 tests/test_stats.py && python3 tests/check_site.py
 - Kurtosis labelled as excess kurtosis; rolling windows counted in periods of the chosen
   frequency (the app said "days" whatever the frequency).
 - Cumulative returns start at 1 on a common date; PR / TR and currency are shown for each series.
+- Working-paper layout: four numbered sections (Prices, Distribution, Time dependence, Long
+  horizon), numbered figures and tables with notes, a summary of key figures, period presets,
+  an "About the data" page and a print style for handouts. Fonts: STIX Two Text (serif) and
+  Inter (controls), served by the site. Chart colours: blue observed, red / orange fitted
+  models, grey references.
 - Formulas are typeset with MathJax (LaTeX fonts) in the notes, the tables and the charts:
   write `\( … \)` in HTML and `M("…")` (rendered as `$…$` by Plotly) in chart labels.
 - Added: ACF of squared and absolute returns, Ljung-Box tests, annualised statistics, a CHF

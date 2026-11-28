@@ -43,6 +43,7 @@ VIEWS = [
     ("corr", "?asset=spi&tab=corr&freq=W&cor=spi,smi-tr,sp500-tr,dax,vt,gold"),
     ("eem-price-split", "?asset=eem&tab=price&series=price"),
     ("yearly", "?asset=spi&tab=stats&freq=Y"),
+    ("preset-crisis", "?asset=spi&tab=price&from=2007-06-01&to=2009-12-31"),
 ]
 
 

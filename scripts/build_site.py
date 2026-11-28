@@ -15,8 +15,8 @@ clear, for local development only.
 The access code is normalised before use (Unicode NFC, lower case, single spaces), so
 "Volatilite Saron" and "  volatilite   saron " open the site alike.
 
-The chart library (Plotly, cartesian bundle) and the formula renderer (MathJax 3, SVG
-output) are fetched from the npm registry at build time and served from the site itself,
+The chart library (Plotly, cartesian bundle), the formula renderer (MathJax 3, SVG
+output) and the fonts (STIX Two Text, Inter) are fetched from the npm registry at build time and served from the site itself,
 so the page calls no third-party server.
 """
 
@@ -26,6 +26,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -75,6 +76,33 @@ VENDOR = {
 }
 
 
+# web fonts (SIL Open Font License), from fontsource: package → css files (weights/styles)
+FONTS = {
+    "@fontsource/stix-two-text@5.3.0": ["400.css", "400-italic.css", "600.css"],
+    "@fontsource/inter@5.3.0": ["400.css", "500.css", "600.css"],
+}
+
+
+def vendor_fonts(dest: Path) -> None:
+    """Write vendor/fonts/fonts.css and the woff2 files it uses (woff fallbacks dropped)."""
+    cache = BUILD / "vendor" / "fonts"
+    if not (cache / "fonts.css").exists():
+        cache.mkdir(parents=True, exist_ok=True)
+        css = []
+        for pkg, sheets in FONTS.items():
+            with tempfile.TemporaryDirectory() as tmp:
+                subprocess.run(["npm", "pack", pkg, "--silent"], cwd=tmp, check=True, capture_output=True)
+                with tarfile.open(next(Path(tmp).glob("*.tgz"))) as tar:
+                    for sheet in sheets:
+                        text = tar.extractfile(f"package/{sheet}").read().decode()
+                        text = re.sub(r", url\(\./files/[^)]+\.woff\) format\('woff'\)", "", text)
+                        for name in re.findall(r"url\(\./files/([^)]+\.woff2)\)", text):
+                            (cache / name).write_bytes(tar.extractfile(f"package/files/{name}").read())
+                        css.append(text.replace("./files/", "./"))
+        (cache / "fonts.css").write_text("\n".join(css))
+    shutil.copytree(cache, dest / "fonts", dirs_exist_ok=True)
+
+
 def vendor(dest: Path) -> None:
     dest.mkdir(parents=True, exist_ok=True)
     for pkg, (inner, name) in VENDOR.items():
@@ -99,6 +127,7 @@ def main() -> int:
     shutil.copytree(BUILD / "data", OUT / "data")
     shutil.copy(BUILD / "catalogue.json", OUT / "catalogue.json")
     vendor(OUT / "vendor")
+    vendor_fonts(OUT / "vendor")
     (OUT / ".nojekyll").write_text("")
     code = os.environ.get("SITE_CODE", "")
     if code:
