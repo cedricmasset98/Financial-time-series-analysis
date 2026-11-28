@@ -42,6 +42,11 @@ python3 tests/test_stats.py && python3 tests/check_site.py
   an "About the data" page and a print style for handouts. Fonts: STIX Two Text (serif) and
   Inter (controls), served by the site. Chart colours: blue observed, red / orange fitted
   models, grey references.
+- Financial safeguards: autocorrelation bands and portmanteau test robust to heteroskedasticity,
+  trend estimated on past data only as an option (with a note on spurious mean reversion),
+  standard-error band on the rolling mean, number of non-overlapping windows for rolling
+  returns, normality tests on EWMA-standardised returns as an option, daily annualisation with
+  the observed number of returns per year, VaR / CVaR reported as losses, small-sample warning.
 - Formulas are typeset with MathJax (LaTeX fonts) in the notes, the tables and the charts:
   write `\( … \)` in HTML and `M("…")` (rendered as `$…$` by Plotly) in chart labels.
 - Added: ACF of squared and absolute returns, Ljung-Box tests, annualised statistics, a CHF

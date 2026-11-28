@@ -106,12 +106,20 @@
       </section>
 
       <section class="panel" data-panel="trend">
+        <label class="inline">Trend estimated on
+          <select id="tm">
+            <option value="full">the whole period (look-ahead)</option>
+            <option value="past">past data only, at each date</option>
+          </select></label>
         <figure class="fig"><figcaption id="cap-c-trend"></figcaption><div class="chart" id="c-trend"></div></figure>
         <figure class="fig"><figcaption id="cap-c-z"></figcaption><div class="chart short" id="c-z"></div></figure>
-        <p class="note">\(\ln P_t\) is regressed on time over the whole selected period, so the trend
-          and the bands use information from the future (look-ahead bias): they describe the period,
-          they cannot be used to time it. Under a geometric Brownian motion,
-          \(\ln S_t = \ln S_0 + \left(\mu - \tfrac{\sigma^2}{2}\right) t + \sigma W_t\), the slope estimates \(\mu - \sigma^2/2\).</p>
+        <p class="note">Under a geometric Brownian motion, \(\ln S_t = \ln S_0 + \left(\mu - \tfrac{\sigma^2}{2}\right) t + \sigma W_t\):
+          the log price is a random walk with drift, and the slope of the trend estimates \(\mu - \sigma^2/2\).
+          Two cautions. (1) Estimated on the whole period, the trend uses information from the future
+          (look-ahead bias); choose "past data only" to see what could have been known at each date.
+          (2) Detrending a random walk produces deviations that <em>look</em> mean-reverting even when they
+          are not (Nelson and Kang, 1981): a high \(z_t\) is not, on its own, evidence of over-valuation, and
+          the bands are not confidence intervals for future prices.</p>
       </section>
 
       <section class="panel" data-panel="returns">
@@ -125,20 +133,25 @@
       </section>
 
       <section class="panel" data-panel="normality">
+        <label class="inline"><input id="ewma" type="checkbox"> Divide each return by its EWMA volatility forecast</label>
         <figure class="fig"><figcaption id="cap-c-qq"></figcaption><div class="chart" id="c-qq"></div></figure>
         <figure class="fig"><figcaption id="cap-c-ks"></figcaption><div class="chart" id="c-ks"></div></figure>
         <div id="t-norm" class="table-wrap"></div>
         <p class="note">The mean and the standard deviation of the normal law are estimated from the sample, so the
           Kolmogorov-Smirnov test is replaced by its Lilliefors version (the classical KS p-value would be too
           optimistic). Anderson-Darling gives more weight to the tails. With thousands of daily observations
-          even small departures from normality are rejected: look at the QQ plot to see where they are.</p>
+          even small departures from normality are rejected: look at the QQ plot to see where they are. The tests assume
+          independent returns: much of the excess kurtosis of raw returns comes from volatility that changes over time.
+          Dividing each return by its EWMA volatility forecast \(\hat\sigma_t\), with \(\hat\sigma_t^2 = \lambda\hat\sigma_{t-1}^2 + (1-\lambda)\,r_{t-1}^2\)
+          (RiskMetrics, \(\lambda = 0.94\) for daily data, 0.97 otherwise), shows how much remains.</p>
       </section>
 
       <section class="panel" data-panel="stats">
         <div id="t-stats" class="table-wrap"></div>
         <p class="note">Annualised with \(q =\) <span id="ppy-note"></span> periods per year: arithmetic mean \(q\,\bar r\),
-          volatility \(\sqrt{q}\,s\), geometric return \((P_T/P_0)^{1/T} - 1\) with \(T\) in years.
-          VaR and CVaR: historical, 5 % left tail, per period: \(\mathrm{CVaR} = \mathbb{E}[\,r \mid r \le \mathrm{VaR}\,]\).</p>
+          volatility \(\sqrt{q}\,s\) (the square-root rule assumes uncorrelated returns), geometric return
+          \((P_T/P_0)^{1/T} - 1\) with \(T\) in years. VaR and CVaR are historical, for one period, and reported as losses:
+          \(\mathrm{VaR}_{5\%} = -q_{5\%}(r)\) and \(\mathrm{CVaR}_{5\%} = -\mathbb{E}[\,r \mid r \le q_{5\%}(r)\,]\), where \(q_{5\%}\) is the 5 % quantile.</p>
       </section>
 
       <section class="panel" data-panel="acf">
@@ -147,18 +160,24 @@
         <figure class="fig"><figcaption id="cap-c-acf"></figcaption><div class="chart short" id="c-acf"></div></figure>
         <figure class="fig"><figcaption id="cap-c-acf2"></figcaption><div class="chart short" id="c-acf2"></div></figure>
         <div id="t-lb" class="table-wrap"></div>
-        <p class="note">Bands: \(\pm 1.96/\sqrt{n}\), the 95 % interval of a sample autocorrelation under white noise.
-          Returns are often close to uncorrelated while squared returns are strongly autocorrelated:
-          large moves follow large moves (volatility clustering). Ljung-Box tests
-          \(H_0: \rho_1 = \dots = \rho_h = 0\) with \(Q = n(n+2)\sum_{k=1}^{h} \hat\rho_k^2/(n-k) \sim \chi^2_h\).</p>
+        <p class="note">The dotted bands \(\pm 1.96/\sqrt{n}\) assume independent returns. With volatility clustering the
+          sampling error of \(\hat\rho_k\) is larger: the dashed bands use \(\mathrm{se}_k = \sqrt{\textstyle\sum_t d_t^2 d_{t-k}^2}\,/\sum_t d_t^2\),
+          \(d_t = r_t - \bar r\), and the robust test \(Q^* = \sum_{k=1}^{h} (\hat\rho_k/\mathrm{se}_k)^2 \sim \chi^2_h\) (Lobato, Nankervis
+          and Savin, 2001) replaces Ljung-Box \(Q = n(n+2)\sum_{k=1}^{h} \hat\rho_k^2/(n-k)\), which rejects too often. For broad
+          indices, a small positive \(\hat\rho_1\) in daily returns comes partly from stale prices of thinly traded stocks
+          (non-synchronous trading): it is not a return that could be earned. Squared and absolute returns, in contrast,
+          are strongly autocorrelated: large moves follow large moves.</p>
       </section>
 
       <section class="panel" data-panel="moments">
         <label class="inline">Window <input id="mwin" type="number" min="5" max="10000" step="1"> <span id="mwin-unit"></span></label>
         <figure class="fig"><figcaption id="cap-c-mom"></figcaption><div class="chart tall" id="c-mom"></div></figure>
-        <p class="note">Moments of the returns over a moving window of the selected frequency. With \(q\) periods per year,
-          the mean is annualised as \(q\,\bar r\) and the volatility as \(\sqrt{q}\,s\). Skewness \(m_3/m_2^{3/2}\) and excess
-          kurtosis \(m_4/m_2^2 - 3\) are population moments (normal distribution: 0 and 0).</p>
+        <p class="note">Moments of the returns over a moving window of \(w\) periods. With \(q\) periods per year, the mean is
+          annualised as \(q\,\bar r\) and the volatility as \(\sqrt{q}\,s\). The grey band, \(\pm 1.96\, q\,s/\sqrt{w}\), shows how badly
+          the mean is estimated: over one year its standard error is about the volatility itself, so most of the swings of the
+          rolling mean are noise, while the volatility is estimated precisely. Skewness \(m_3/m_2^{3/2}\) and excess kurtosis
+          \(m_4/m_2^2 - 3\) are population moments; the dotted lines \(\pm 1.96\sqrt{6/w}\) and \(\pm 1.96\sqrt{24/w}\) are their
+          sampling errors under normality.</p>
       </section>
 
       <section class="panel" data-panel="corr">
@@ -194,8 +213,9 @@
         <figure class="fig"><figcaption id="cap-c-roll"></figcaption><div class="chart" id="c-roll"></div></figure>
         <figure class="fig"><figcaption id="cap-c-rollhist"></figcaption><div class="chart" id="c-rollhist"></div></figure>
         <p class="note">Return over the horizon of \(H\) years ending at each date, \(R_t = P_t / P_{t-H} - 1\), on the selected
-          frequency. The distribution shows annualised returns \((1+R_t)^{1/H} - 1\). Overlapping windows are not
-          independent observations.</p>
+          frequency. The distribution shows annualised returns \((1+R_t)^{1/H} - 1\). Consecutive windows share almost all their
+          data, so the share of negative windows is not a probability estimated from many observations: the evidence is the
+          handful of non-overlapping periods shown on the chart, and it depends heavily on the start of the sample.</p>
       </section>
 
       <section class="panel" data-panel="about">
@@ -204,8 +224,12 @@
           and exchange rates). They are licensed: the files published with this page are encrypted, and only the access
           code opens them. All calculations run in your browser; nothing is sent anywhere.</p>
         <p class="prose">Total-return series reinvest dividends (indices labelled TR, accumulating funds, adjusted closes);
-          price series do not (PR). Conversion to CHF multiplies each value by the last USD/CHF or EUR/CHF rate
-          known that day.</p>
+          price series do not (PR). Dividends are reinvested gross: withholding taxes (for example 15 % on US dividends
+          for a Swiss investor) are not deducted, so the total return of a distributing US fund is slightly overstated.
+          ETF and fund prices are already net of their management fees.</p>
+        <p class="prose">Conversion to CHF multiplies each value by the last USD/CHF or EUR/CHF rate known that day. The
+          exchange rate and a foreign market do not close at the same time, which adds noise to daily returns in CHF
+          and lowers daily correlations between regions: prefer weekly data for those comparisons.</p>
         <div id="t-about" class="table-wrap"></div>
       </section>
 
