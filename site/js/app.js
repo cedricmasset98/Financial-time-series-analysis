@@ -143,7 +143,23 @@ const pval = (p) => (!Number.isFinite(p) ? "—" : p < 1e-4 ? "< 0.0001" : p.toF
 const int = (n) => n.toLocaleString("en-GB");
 const shortName = (meta) => meta.id.toUpperCase();
 const seriesLabel = (s) => (s.key === "tr" ? "total return" : "price");
+// Formulas: M() for chart labels (Plotly renders $…$ with MathJax), H() for HTML text.
+const M = (tex) => `$${tex}$`;
+const H = (tex) => `\\(${tex}\\)`;
+const texPct = (x, d = 2) => `${(x * 100).toFixed(d)}\\,\\%`;
+const texNum = (x, d = 3) => {
+  const [m, e] = x.toExponential(d - 1).split("e");
+  return Math.abs(x) >= 1e-2 || x === 0 ? x.toFixed(d) : `${m} \\times 10^{${Number(e)}}`;
+};
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// Replace an element's HTML and typeset the formulas it contains.
+function setHTML(id, html) {
+  const el = $(id), MJ = window.MathJax;
+  if (MJ?.typesetClear) MJ.typesetClear([el]);
+  el.innerHTML = html;
+  if (MJ?.typesetPromise) MJ.typesetPromise([el]).catch((e) => console.error(e));
+}
 
 function table(caption, head, rows) {
   const th = head.map((h) => `<th scope="col">${h}</th>`).join("");
@@ -167,7 +183,7 @@ function layout(title, extra = {}) {
     font: FONT, paper_bgcolor: "#fff", plot_bgcolor: "#fff",
     margin: { l: 64, r: 20, t: 48, b: 56 },
     hovermode: "x unified", hoverlabel: { bgcolor: "#fff", bordercolor: AXIS, font: { color: INK } },
-    legend: { orientation: "h", x: 0, y: -0.16, xanchor: "left", font: { color: INK2 } },
+    legend: { orientation: "h", x: 0, y: -0.2, xanchor: "left", font: { color: INK2 } },
     xaxis: axis({ type: "date" }), yaxis: axis(),
     ...extra,
   };
@@ -215,14 +231,14 @@ const TABS = {
       { x: s.t, y: fit.map((f) => f - k * sd), mode: "lines", line: { width: 0 }, fill: "tonexty", fillcolor: fill, name, hoverinfo: "skip" },
     ];
     plot("c-trend", [
-      ...band(2, "rgba(37,125,224,0.07)", "±2σ"), ...band(1, "rgba(37,125,224,0.15)", "±1σ"),
-      { x: s.t, y: lp, mode: "lines", line: { color: INK, width: 1.3 }, name: "ln P", hovertemplate: "%{y:.3f}" },
-      { x: s.t, y: fit, mode: "lines", line: { color: RED, width: 2, dash: "dash" }, name: `OLS trend, slope ${pct(slope * 365.25, 2)} per year (log)`, hovertemplate: "%{y:.3f}" },
-    ], layout(`Log price and linear trend — ${s.meta.name}`, { yaxis: axis({ title: { text: "ln P" } }) }));
+      ...band(2, "rgba(37,125,224,0.07)", M("\\pm 2\\hat\\sigma_\\varepsilon")), ...band(1, "rgba(37,125,224,0.15)", M("\\pm 1\\hat\\sigma_\\varepsilon")),
+      { x: s.t, y: lp, mode: "lines", line: { color: INK, width: 1.3 }, name: M("\\ln P_t"), hovertemplate: "ln P %{y:.3f}<extra></extra>" },
+      { x: s.t, y: fit, mode: "lines", line: { color: RED, width: 2, dash: "dash" }, name: M(`\\widehat{\\ln P_t} = a + b\\,t,\\quad 365.25\\,b = ${texPct(slope * 365.25, 2)}\\ \\text{per year}`), hovertemplate: "trend %{y:.3f}<extra></extra>" },
+    ], layout(`Log price and linear trend — ${s.meta.name}`, { yaxis: axis({ title: { text: M("\\ln P_t") } }) }));
     const z = res.map((r) => r / sd);
     plot("c-z", [{ x: s.t, y: z, mode: "lines", line: { color: INK, width: 1.2 }, name: "z", hovertemplate: "%{y:.2f}σ<extra></extra>" }],
-      layout("Distance from the trend, in standard deviations", {
-        showlegend: false, yaxis: axis({ title: { text: "σ" }, zeroline: true, zerolinecolor: AXIS }),
+      layout(M("\\text{Distance from the trend in standard deviations:}\\ \\ z_t = \\big(\\ln P_t - \\widehat{\\ln P_t}\\big)/\\hat\\sigma_\\varepsilon"), {
+        showlegend: false, yaxis: axis({ title: { text: M("z_t") }, zeroline: true, zerolinecolor: AXIS }),
         shapes: [hline(1, AXIS, "dash"), hline(-1, AXIS, "dash"), hline(2, AXIS, "dot"), hline(-2, AXIS, "dot")],
       }));
   },
@@ -233,8 +249,8 @@ const TABS = {
       layout(`${unit[0].toUpperCase() + unit.slice(1)} ${state.ret} returns — ${s.meta.name}`, {
         showlegend: false, yaxis: axis({ tickformat: ".1%" }),
         shapes: [hline(2 * sd, RED, "dash"), hline(-2 * sd, RED, "dash")],
-        annotations: [{ xref: "paper", x: 1, y: 2 * sd, text: "+2σ", showarrow: false, xanchor: "right", yanchor: "bottom", font: { color: INK2, size: 12 } },
-          { xref: "paper", x: 1, y: -2 * sd, text: "−2σ", showarrow: false, xanchor: "right", yanchor: "top", font: { color: INK2, size: 12 } }],
+        annotations: [{ xref: "paper", x: 1, y: 2 * sd, text: M("+2s"), showarrow: false, xanchor: "right", yanchor: "bottom", font: { color: INK2, size: 12 } },
+          { xref: "paper", x: 1, y: -2 * sd, text: M("-2s"), showarrow: false, xanchor: "right", yanchor: "top", font: { color: INK2, size: 12 } }],
       }));
     const x = Float64Array.from(r, (v) => v * 100);
     const m = S.mean(x), sx = S.std(x), tf = S.studentFit(x), tx = S.studentFitFixed(x);
@@ -248,12 +264,12 @@ const TABS = {
       line(grid.map((g) => S.studentPdf(g, tx.df, tx.loc, tx.scale)), "Student-t (fixed mean and s.d.)", SERIES[2], "dot"),
       line(S.kde(x, grid), "Kernel density", SERIES[3]),
     ], layout("Distribution of returns (%)", { hovermode: "closest", bargap: 0.02, xaxis: axis({ title: { text: "Return (%)" } }), yaxis: axis({ title: { text: "Density" } }) }));
-    $("t-fit").innerHTML = table("Fitted distributions (returns in %)",
-      ["Distribution", "Degrees of freedom ν", "Location", "Scale", "Standard deviation", "Log-likelihood"], [
-        ["Normal", "∞", num(m), num(sx), num(sx), num(S.normalLoglik(x, m, sx), 1)],
-        ["Student-t (MLE)", num(tf.df, 3), num(tf.loc), num(tf.scale), tf.df > 2 ? num(tf.scale * Math.sqrt(tf.df / (tf.df - 2))) : "∞ (ν ≤ 2)", num(tf.loglik, 1)],
+    setHTML("t-fit", table("Fitted distributions (returns in %)",
+      ["Distribution", `Degrees of freedom ${H("\\nu")}`, `Location ${H("m")}`, `Scale ${H("c")}`, `Standard deviation ${H("s")}`, `Log-likelihood ${H("\\ell")}`], [
+        ["Normal", H("\\infty"), num(m), num(sx), num(sx), num(S.normalLoglik(x, m, sx), 1)],
+        ["Student-t (MLE)", num(tf.df, 3), num(tf.loc), num(tf.scale), tf.df > 2 ? num(tf.scale * Math.sqrt(tf.df / (tf.df - 2))) : H("\\infty\\ (\\nu \\le 2)"), num(tf.loglik, 1)],
         ["Student-t (fixed mean and s.d.)", num(tx.df, 3), num(tx.loc), num(tx.scale), num(tx.sd), num(tx.loglik, 1)],
-      ]);
+      ]));
   },
 
   async acf(s) {
@@ -263,29 +279,30 @@ const TABS = {
     const { slope, intercept } = S.linreg(x, y);
     const xr = [S.min(x), S.max(x)];
     plot("c-scatter", [
-      { x, y, mode: "markers", type: n > 4000 ? "scattergl" : "scatter", marker: { color: BLUE, size: 5, opacity: 0.35 }, name: "Returns", hovertemplate: "r(t−1) %{x:.2%}<br>r(t) %{y:.2%}<extra></extra>" },
-      { x: xr, y: xr.map((v) => intercept + slope * v), mode: "lines", line: { color: RED, width: 2 }, name: `OLS: r(t) = ${slope.toFixed(3)} r(t−1) + ${intercept.toExponential(2)}` },
-    ], layout("Return against the previous return", { hovermode: "closest", xaxis: axis({ tickformat: ".1%", title: { text: "r(t−1)" } }), yaxis: axis({ tickformat: ".1%", title: { text: "r(t)" } }) }));
+      { x, y, mode: "markers", type: n > 4000 ? "scattergl" : "scatter", marker: { color: BLUE, size: 5, opacity: 0.35 }, name: "Returns", hovertemplate: "r<sub>t−1</sub> %{x:.2%}<br>r<sub>t</sub> %{y:.2%}<extra></extra>" },
+      { x: xr, y: xr.map((v) => intercept + slope * v), mode: "lines", line: { color: RED, width: 2 }, hoverinfo: "skip",
+        name: M(`\\text{OLS: }\\ \\hat r_t = ${texNum(intercept)} ${slope < 0 ? "-" : "+"} ${Math.abs(slope).toFixed(3)}\\, r_{t-1}`) },
+    ], layout("Return against the previous return", { hovermode: "closest", xaxis: axis({ tickformat: ".1%", title: { text: M("r_{t-1}") } }), yaxis: axis({ tickformat: ".1%", title: { text: M("r_t") } }) }));
     const band = 1.96 / Math.sqrt(n), ks = Array.from({ length: lags }, (_, i) => i + 1);
     const bars = (vals, xa, ya, name) => ({ x: ks, y: vals.slice(1), type: "bar", marker: { color: BLUE }, width: 0.5, xaxis: xa, yaxis: ya, name, hovertemplate: "lag %{x}: %{y:.3f}<extra></extra>" });
     const bandShapes = (xa, ya) => [band, -band].map((b) => ({ type: "line", xref: `${xa} domain`, yref: ya, x0: 0, x1: 1, y0: b, y1: b, line: { color: RED, width: 1, dash: "dash" } }));
     const twin = (title, a, b, la, lb) => {
       const lay = layout(title, { showlegend: false, hovermode: "closest",
-        xaxis: axis({ type: "linear", domain: [0, 0.46], title: { text: "Lag" }, dtick: lags > 20 ? 5 : 1 }),
-        xaxis2: axis({ type: "linear", domain: [0.54, 1], title: { text: "Lag" }, dtick: lags > 20 ? 5 : 1, anchor: "y2" }),
+        xaxis: axis({ type: "linear", domain: [0, 0.46], title: { text: M("\\text{Lag } k") }, dtick: lags > 20 ? 5 : 1 }),
+        xaxis2: axis({ type: "linear", domain: [0.54, 1], title: { text: M("\\text{Lag } k") }, dtick: lags > 20 ? 5 : 1, anchor: "y2" }),
         yaxis: axis({ title: { text: la }, zeroline: true, zerolinecolor: AXIS }),
         yaxis2: axis({ title: { text: lb }, anchor: "x2", zeroline: true, zerolinecolor: AXIS }),
         shapes: [...bandShapes("x", "y"), ...bandShapes("x2", "y2")] });
       return [[bars(a, "x", "y", la), bars(b, "x2", "y2", lb)], lay];
     };
-    plot("c-acf", ...twin("Autocorrelation of returns", S.acf(r, lags), S.pacf(r, lags), "ACF", "PACF"));
+    plot("c-acf", ...twin("Autocorrelation of returns", S.acf(r, lags), S.pacf(r, lags), M("\\hat\\rho_k\\ \\text{(ACF)}"), M("\\hat\\phi_{kk}\\ \\text{(PACF)}")));
     const r2 = r.map((v) => v * v), ar = r.map((v) => Math.abs(v));
-    plot("c-acf2", ...twin("Autocorrelation of squared and absolute returns (volatility clustering)", S.acf(r2, lags), S.acf(ar, lags), "ACF of r²", "ACF of |r|"));
+    plot("c-acf2", ...twin("Autocorrelation of squared and absolute returns (volatility clustering)", S.acf(r2, lags), S.acf(ar, lags), M("\\text{ACF of } r_t^2"), M("\\text{ACF of } |r_t|")));
     const h1 = Math.min(10, lags), h2 = lags;
     const lbRow = (label, x, h) => { const t = S.ljungBox(x, h); return [label, String(h), num(t.stat, 2), pval(t.p), t.p < 0.05 ? '<span class="reject">Reject</span>' : "Do not reject"]; };
-    const rows = [lbRow("Returns r", r, h1), lbRow("Squared returns r²", r2, h1)];
-    if (h2 !== h1) rows.push(lbRow("Returns r", r, h2), lbRow("Squared returns r²", r2, h2));
-    $("t-lb").innerHTML = table("Ljung-Box test — H₀: no autocorrelation up to lag h", ["Series", "h", "Q", "p-value", "At 5 %"], rows);
+    const rows = [lbRow(`Returns ${H("r_t")}`, r, h1), lbRow(`Squared returns ${H("r_t^2")}`, r2, h1)];
+    if (h2 !== h1) rows.push(lbRow(`Returns ${H("r_t")}`, r, h2), lbRow(`Squared returns ${H("r_t^2")}`, r2, h2));
+    setHTML("t-lb", table(`Ljung-Box test — ${H("H_0: \\rho_1 = \\dots = \\rho_h = 0")}`, ["Series", H("h"), H("Q"), "p-value", "At 5 %"], rows));
   },
 
   async moments(s) {
@@ -320,7 +337,7 @@ const TABS = {
     const ends = [q.theoretical[0], q.theoretical[n - 1]];
     plot("c-qq", [
       { x: idx.map((i) => q.theoretical[i]), y: idx.map((i) => q.sample[i]), mode: "markers", marker: { color: BLUE, size: 5, opacity: 0.6 }, name: "Sample quantiles", hovertemplate: "z %{x:.2f}<br>r %{y:.2%}<extra></extra>" },
-      { x: ends, y: ends.map((z) => m + sd * z), mode: "lines", line: { color: RED, width: 2 }, name: "Normal with the sample mean and s.d." },
+      { x: ends, y: ends.map((z) => m + sd * z), mode: "lines", line: { color: RED, width: 2 }, name: M("\\bar r + s\\,z\\ \\text{(normal with the sample mean and s.d.)}"), hoverinfo: "skip" },
     ], layout("Normal QQ plot", { hovermode: "closest", xaxis: axis({ title: { text: "Normal quantile" } }), yaxis: axis({ title: { text: "Return" }, tickformat: ".1%" }) }));
     const lf = S.lilliefors(r), jb = S.jarqueBera(r), ad = S.andersonDarling(r);
     const z = q.sample, grid = S.linspace(z[0], z[n - 1], 600);
@@ -328,14 +345,14 @@ const TABS = {
     let iAt = 0; while (iAt + 1 < n && z[iAt + 1] <= lf.at) iAt++;
     const e1 = (iAt + 1) / n, e0 = iAt / n, eAt = Math.abs(e1 - fAt) > Math.abs(e0 - fAt) ? e1 : e0;
     plot("c-ks", [
-      { x: idx.map((i) => z[i]), y: idx.map((i) => (i + 1) / n), mode: "lines", line: { color: BLUE, width: 2, shape: "hv" }, name: "Empirical CDF" },
-      { x: grid, y: grid.map((g) => S.normCdf(g, m, sd)), mode: "lines", line: { color: RED, width: 2, dash: "dash" }, name: "Normal CDF" },
-      { x: [lf.at, lf.at], y: [eAt, fAt], mode: "lines", line: { color: INK, width: 3 }, name: `Largest gap D = ${lf.stat.toFixed(4)}` },
+      { x: idx.map((i) => z[i]), y: idx.map((i) => (i + 1) / n), mode: "lines", line: { color: BLUE, width: 2, shape: "hv" }, name: M("\\hat F_n(r)\\ \\text{(empirical)}") },
+      { x: grid, y: grid.map((g) => S.normCdf(g, m, sd)), mode: "lines", line: { color: RED, width: 2, dash: "dash" }, name: M("\\Phi\\big((r - \\bar r)/s\\big)") },
+      { x: [lf.at, lf.at], y: [eAt, fAt], mode: "lines", line: { color: INK, width: 3 }, name: M(`\\text{Largest gap } D = ${lf.stat.toFixed(4)}`), hoverinfo: "skip" },
     ], layout("Empirical and normal distribution functions (Lilliefors)", { hovermode: "closest", xaxis: axis({ tickformat: ".1%", title: { text: "Return" } }), yaxis: axis({ title: { text: "Cumulative probability" } }) }));
     const row = (name, t) => [name, num(t.stat, 4), pval(t.p), t.p < 0.05 ? '<span class="reject">Reject normality</span>' : "Do not reject"];
-    $("t-norm").innerHTML = table(`Normality tests — ${int(n)} observations`, ["Test", "Statistic", "p-value", "At 5 %"], [
-      row("Jarque-Bera", jb), row("Lilliefors (Kolmogorov-Smirnov, estimated parameters)", lf), row("Anderson-Darling (A²)", ad),
-    ]);
+    setHTML("t-norm", table(`Normality tests — ${int(n)} observations`, ["Test", "Statistic", "p-value", "At 5 %"], [
+      row("Jarque-Bera", jb), row("Lilliefors (Kolmogorov-Smirnov, estimated parameters)", lf), row(`Anderson-Darling ${H("A^2")}`, ad),
+    ]));
   },
 
   async stats(s) {
@@ -348,18 +365,18 @@ const TABS = {
     const cagr = (s.v[s.v.length - 1] / s.v[0]) ** (1 / years) - 1;
     const u = FREQ[state.freq];
     $("ppy-note").textContent = String(ppy);
-    $("t-stats").innerHTML = table(`${s.meta.name} — ${seriesLabel(s)}, ${s.ccy}, ${u} ${state.ret} returns`, ["Statistic", "Value"], [
+    setHTML("t-stats", table(`${s.meta.name} — ${seriesLabel(s)}, ${s.ccy}, ${u} ${state.ret} returns`, ["Statistic", "Value"], [
       ["Observations (returns)", int(n)],
       ["Period", `${fmtDate(s.t[0])} – ${fmtDate(s.t[s.t.length - 1])} (${years.toFixed(1)} years)`],
-      [`Mean (${u})`, pct(m, 4)], [`Median (${u})`, pct(S.median(r), 4)],
+      [`Mean ${H("\\bar r")} (${u})`, pct(m, 4)], [`Median (${u})`, pct(S.median(r), 4)],
       ["Minimum", `${pct(r[iMin], 2)} (${fmtDate(s.rt[iMin])})`], ["Maximum", `${pct(r[iMax], 2)} (${fmtDate(s.rt[iMax])})`],
-      [`Standard deviation (${u})`, pct(sd, 4)],
-      ["Skewness", num(S.skewness(r), 4)], ["Excess kurtosis (normal = 0)", num(S.kurtosis(r), 4)],
+      [`Standard deviation ${H("s")} (${u})`, pct(sd, 4)],
+      [`Skewness ${H("m_3/m_2^{3/2}")}`, num(S.skewness(r), 4)], [`Excess kurtosis ${H("m_4/m_2^2 - 3")}`, num(S.kurtosis(r), 4)],
       ["VaR 5 %", pct(vc.var, 4)], ["CVaR 5 % (expected shortfall)", pct(vc.cvar, 4)],
       ["Maximum drawdown", `${pct(dd[iDD], 2)} (trough ${fmtDate(s.t[iDD])})`],
-      ["Annualised mean (arithmetic)", pct(m * ppy, 2)], ["Annualised volatility", pct(sd * Math.sqrt(ppy), 2)],
-      ["Annualised geometric return", pct(cagr, 2)],
-    ]);
+      [`Annualised mean ${H("q\\,\\bar r")}`, pct(m * ppy, 2)], [`Annualised volatility ${H("\\sqrt{q}\\,s")}`, pct(sd * Math.sqrt(ppy), 2)],
+      [`Annualised geometric return ${H("(P_T/P_0)^{1/T} - 1")}`, pct(cagr, 2)],
+    ]));
   },
 
   async compare() {
@@ -397,7 +414,8 @@ const TABS = {
           { xref: "paper", x: 0, y: med, text: `Median ${pct(med, 1)}`, showarrow: false, bgcolor: "rgba(255,255,255,0.85)", xanchor: "left", yanchor: mean >= med ? "top" : "bottom", font: { color: INK2, size: 12 } }],
       }));
     plot("c-rollhist", [{ x: Array.from(an, (v) => v * 100), type: "histogram", histnorm: "probability density", xbins: { size: h === 1 ? 2 : 1 }, marker: { color: "rgba(37,125,224,0.7)", line: { width: 0 } }, name: "Distribution", hovertemplate: "%{x}: %{y:.4f}<extra></extra>" }],
-      layout(`Distribution of annualised ${h}-year returns — P(return < 0) = ${pct(pneg, 1)}`, {
+      layout(`Distribution of annualised ${h}-year returns`, {
+        annotations: [{ x: 0, xref: "x", y: 1, yref: "paper", text: M(`P(R < 0) = ${texPct(pneg, 1)}`), showarrow: false, xanchor: "left", yanchor: "top", xshift: 6, bgcolor: "rgba(255,255,255,0.85)" }],
         showlegend: false, hovermode: "closest", bargap: 0.04, xaxis: axis({ title: { text: "Annualised return (%)" } }), yaxis: axis({ title: { text: "Density" } }),
         shapes: [vline(0, RED)],
       }));
@@ -604,6 +622,10 @@ async function main() {
   } catch (e) {
     $("loading").textContent = `The data could not be loaded (${e.message}).`;
     return;
+  }
+  if (window.MathJax?.startup?.promise) {
+    await window.MathJax.startup.promise;
+    await window.MathJax.typesetPromise([...document.querySelectorAll(".note")]);
   }
   state = readURL();
   fillAssets();

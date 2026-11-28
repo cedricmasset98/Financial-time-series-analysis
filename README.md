@@ -15,7 +15,7 @@ Until the new site is live, the Streamlit app and the Excel files stay as they a
 | `scripts/build_data.py` | Reads market-data, applies the dictionary (start date, split corrections), runs data-quality checks and writes one compact file per asset to `build/`. |
 | `scripts/compare_legacy.py` | Compares each Excel file with its replacement and writes `docs/legacy-comparison.md`. |
 | `site/` | The page: `index.html`, `css/style.css`, `js/app.js` (interface, charts), `js/stats.js` (all statistics, no dependency), `js/data.js` (data loading). |
-| `scripts/build_site.py` | Assembles `site/`, the data and the chart library (Plotly, from npm) in `build/site`. |
+| `scripts/build_site.py` | Assembles `site/`, the data, the chart library (Plotly) and the formula renderer (MathJax 3) in `build/site`; both libraries come from npm and are served by the site itself. |
 | `tests/test_stats.py` | Checks every function of `stats.js` against numpy / scipy / pandas / statsmodels. |
 | `tests/check_site.py` | Opens the assembled site in a headless browser and goes through every tab. |
 
@@ -37,6 +37,8 @@ python3 tests/test_stats.py && python3 tests/check_site.py
 - Kurtosis labelled as excess kurtosis; rolling windows counted in periods of the chosen
   frequency (the app said "days" whatever the frequency).
 - Cumulative returns start at 1 on a common date; PR / TR and currency are shown for each series.
+- Formulas are typeset with MathJax (LaTeX fonts) in the notes, the tables and the charts:
+  write `\\( … \\)` in HTML and `M("…")` (rendered as `$…$` by Plotly) in chart labels.
 - Added: ACF of squared and absolute returns, Ljung-Box tests, annualised statistics, a CHF
   switch for every asset, links that reopen a given view.
 
