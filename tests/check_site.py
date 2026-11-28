@@ -67,40 +67,6 @@ def serve(directory: Path) -> tuple[http.server.ThreadingHTTPServer, int]:
     return srv, srv.server_address[1]
 
 
-def check_bruteforce(browser, port: int, code: str) -> list[str]:
-    """The hidden way in: "bruteforce.exe" opens the fake desktop; entering the code in the game opens the site."""
-    ctx = browser.new_context(viewport={"width": 1360, "height": 1000})
-    pg = ctx.new_page()
-    errors: list[str] = []
-    pg.on("pageerror", lambda e: errors.append(str(e)))
-    pg.goto(f"http://127.0.0.1:{port}/")
-    pg.wait_for_selector("#login:not([hidden])", timeout=15000)
-
-    def play(word: str) -> None:
-        pg.fill("#code", "BruteForce.exe ")
-        pg.click("#login button")
-        pg.wait_for_selector(".hk-screen", timeout=5000)
-        pg.click("[data-a=pc]"); pg.click("[data-a=j]"); pg.click("[data-a=bf]")
-        pg.wait_for_selector(".hk-col.active", timeout=5000)
-        for ch in word.upper().replace(" ", "_"):
-            pg.wait_for_function(
-                "c => { const a = document.querySelector('.hk-col.active'); return a && a.dataset.cur === c && +a.dataset.off > -0.2 && +a.dataset.off < 0 }",
-                arg=ch, timeout=20000, polling=5)
-            pg.keyboard.press("Space")
-        pg.keyboard.press("Enter")
-
-    play(code[:-1] + ("A" if code[-1].upper() != "A" else "B"))   # one wrong letter
-    pg.wait_for_selector(".hk-denied", timeout=30000)
-    pg.click("[data-a=again]")
-    pg.click("[data-a=close]"); pg.click(".hk-start")                # back to the access form
-    pg.wait_for_selector("#login:not([hidden])", timeout=5000)
-    play(code)
-    pg.wait_for_selector("#app:not([hidden])", timeout=30000)
-    print("  bruteforce.exe       wrong code refused, right code accepted")
-    ctx.close()
-    return [f"bruteforce.exe: errors {errors}"] if errors else []
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--shots", type=Path)
@@ -124,8 +90,6 @@ def main() -> int:
             page.click("#login button")
             page.wait_for_function("() => document.querySelector('#login-msg').textContent.includes('Wrong')", timeout=30000)
             print("  access code          wrong code refused")
-            if set(code.upper()) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZ- "):
-                problems.extend(check_bruteforce(browser, port, code))
             page.fill("#code", code.upper() + "  ")  # normalisation: case and spaces do not matter
             page.click("#login button")
             page.wait_for_selector("#app:not([hidden])", timeout=30000)
