@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""
+Open the assembled site in a headless browser and go through every tab.
+
+    python3 scripts/build_site.py
+    python3 tests/check_site.py [--shots DIR]
+
+Fails if the page logs an error, if a chart stays empty, or if a view shows an error
+message. With --shots, saves a screenshot of each view.
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import http.server
+import sys
+import threading
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+SITE = ROOT / "build" / "site"
+
+VIEWS = [
+    ("price", "?asset=spi&tab=price"),
+    ("price-log-chf", "?asset=sp500-tr&tab=price&ccy=CHF&log=1"),
+    ("trend", "?asset=sp500&tab=trend"),
+    ("returns", "?asset=spi&tab=returns"),
+    ("returns-weekly-log", "?asset=vt&tab=returns&freq=W&ret=log&series=price"),
+    ("acf", "?asset=spi&tab=acf"),
+    ("moments", "?asset=spi&tab=moments"),
+    ("moments-monthly", "?asset=gold&tab=moments&freq=M"),
+    ("normality", "?asset=spi&tab=normality"),
+    ("stats", "?asset=brk-b&tab=stats&from=2010-01-01&to=2020-12-31"),
+    ("compare", "?asset=spi&tab=compare&cmp=spi,sp500-tr,vt,gold&ccy=CHF"),
+    ("rolling", "?asset=spi&tab=rolling&horizon=5"),
+    ("corr", "?asset=spi&tab=corr&freq=W&cor=spi,smi-tr,sp500-tr,dax,vt,gold"),
+    ("eem-price-split", "?asset=eem&tab=price&series=price"),
+    ("yearly", "?asset=spi&tab=stats&freq=Y"),
+]
+
+
+def serve(directory: Path) -> tuple[http.server.ThreadingHTTPServer, int]:
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+    handler = functools.partial(Quiet, directory=str(directory))
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, srv.server_address[1]
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--shots", type=Path)
+    args = ap.parse_args()
+    srv, port = serve(SITE)
+    problems = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path="/usr/bin/google-chrome") if Path("/usr/bin/google-chrome").exists() else p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1360, "height": 1000})
+        errors: list[str] = []
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        for name, qs in VIEWS:
+            errors.clear()
+            page.goto(f"http://127.0.0.1:{port}/{qs}")
+            page.wait_for_selector("#app:not([hidden])", timeout=15000)
+            page.wait_for_function(
+                "() => [...document.querySelectorAll('.panel.active .chart')].every(c => c.querySelector('.main-svg') || c.querySelector('p'))",
+                timeout=30000)
+            page.wait_for_timeout(300)
+            summary = page.inner_text("#summary")
+            empty = page.eval_on_selector_all(".panel.active .chart", "cs => cs.filter(c => !c.querySelector('.main-svg')).map(c => c.id + ': ' + c.innerText)")
+            if errors:
+                problems.append(f"{name}: console errors {errors}")
+            if "Could not compute" in summary:
+                problems.append(f"{name}: {summary}")
+            if empty:
+                problems.append(f"{name}: charts without plot {empty}")
+            if args.shots:
+                args.shots.mkdir(parents=True, exist_ok=True)
+                page.screenshot(path=str(args.shots / f"{name}.png"), full_page=True)
+            print(f"  {name:<20} {'ok' if not (errors or empty) else 'PROBLEM'}  {summary[:110]}")
+        browser.close()
+    srv.shutdown()
+    if problems:
+        print("\n".join(["", "Problems:", *problems]))
+        return 1
+    print("All views rendered without errors.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

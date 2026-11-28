@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Financial Time Series Analysis</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpolyline points='1,12 5,8 8,10 15,3' fill='none' stroke='%231757ac' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="masthead">
+    <h1>Financial Time Series Analysis</h1>
+    <p class="byline">Prices, returns, distributions and dependence of financial assets · Cédric Masset</p>
+  </header>
+
+  <div id="loading" class="loading">Loading…</div>
+
+  <div id="app" class="layout" hidden>
+    <aside class="controls" aria-label="Settings">
+      <section>
+        <label for="asset-search" class="ctl-title">Asset</label>
+        <input id="asset-search" type="search" placeholder="Filter the list…" autocomplete="off">
+        <select id="asset" aria-label="Asset"></select>
+        <div id="asset-meta" class="asset-meta"></div>
+      </section>
+
+      <section id="series-ctl">
+        <span class="ctl-title">Series</span>
+        <div class="seg" role="radiogroup" aria-label="Series">
+          <label><input type="radio" name="series" value="tr"> Total return</label>
+          <label><input type="radio" name="series" value="price"> Price</label>
+        </div>
+      </section>
+
+      <section>
+        <span class="ctl-title">Currency</span>
+        <div class="seg" role="radiogroup" aria-label="Currency">
+          <label><input type="radio" name="ccy" value="local"> <span id="ccy-local">Local</span></label>
+          <label><input type="radio" name="ccy" value="CHF"> CHF</label>
+        </div>
+      </section>
+
+      <section>
+        <span class="ctl-title">Period</span>
+        <div class="dates">
+          <label>From <input id="from" type="date"></label>
+          <label>To <input id="to" type="date"></label>
+        </div>
+        <button id="full" type="button" class="link-btn">Full period</button>
+      </section>
+
+      <section>
+        <label for="freq" class="ctl-title">Frequency</label>
+        <select id="freq">
+          <option value="D">Daily</option>
+          <option value="W">Weekly</option>
+          <option value="M">Monthly</option>
+          <option value="Y">Yearly</option>
+        </select>
+      </section>
+
+      <section>
+        <label for="ret" class="ctl-title">Returns</label>
+        <select id="ret">
+          <option value="simple">Simple</option>
+          <option value="log">Logarithmic</option>
+        </select>
+      </section>
+
+      <p class="share"><button id="copy-link" type="button" class="link-btn">Copy a link to this view</button></p>
+    </aside>
+
+    <main>
+      <nav class="tabs" role="tablist" aria-label="Analyses">
+        <button role="tab" data-tab="price">Price</button>
+        <button role="tab" data-tab="trend">Log-price trend</button>
+        <button role="tab" data-tab="returns">Returns</button>
+        <button role="tab" data-tab="acf">Autocorrelation</button>
+        <button role="tab" data-tab="moments">Rolling moments</button>
+        <button role="tab" data-tab="normality">Normality</button>
+        <button role="tab" data-tab="stats">Statistics</button>
+        <button role="tab" data-tab="compare">Cumulative return</button>
+        <button role="tab" data-tab="rolling">Rolling return</button>
+        <button role="tab" data-tab="corr">Correlation</button>
+      </nav>
+
+      <p id="summary" class="summary"></p>
+
+      <section class="panel" data-panel="price">
+        <label class="inline"><input id="logscale" type="checkbox"> Logarithmic scale</label>
+        <div class="chart" id="c-price"></div>
+        <div class="chart short" id="c-dd"></div>
+        <p class="note">Drawdown: fall from the highest level reached so far, P<sub>t</sub> / max<sub>s≤t</sub> P<sub>s</sub> − 1.</p>
+      </section>
+
+      <section class="panel" data-panel="trend">
+        <div class="chart" id="c-trend"></div>
+        <div class="chart short" id="c-z"></div>
+        <p class="note">ln P<sub>t</sub> is regressed on time over the whole selected period, so the trend
+          and the bands use information from the future (look-ahead bias): they describe the period,
+          they cannot be used to time it. Under a geometric Brownian motion,
+          ln S<sub>t</sub> = ln S<sub>0</sub> + (μ − σ²/2) t + σ W<sub>t</sub>, the slope estimates μ − σ²/2.</p>
+      </section>
+
+      <section class="panel" data-panel="returns">
+        <div class="chart" id="c-ret"></div>
+        <div class="chart" id="c-hist"></div>
+        <div id="t-fit" class="table-wrap"></div>
+        <p class="note">Student-t (MLE): degrees of freedom, location and scale estimated jointly by maximum likelihood.
+          Student-t (fixed mean and s.d.): mean and standard deviation set to their sample values, only the
+          degrees of freedom ν estimated; since Var = scale² · ν/(ν − 2), the scale is s · √((ν − 2)/ν).
+          KDE: Gaussian kernel, Scott's bandwidth.</p>
+      </section>
+
+      <section class="panel" data-panel="acf">
+        <label class="inline">Lags <input id="nlags" type="number" min="5" max="60" step="1" value="20"></label>
+        <div class="chart" id="c-scatter"></div>
+        <div class="chart short" id="c-acf"></div>
+        <div class="chart short" id="c-acf2"></div>
+        <div id="t-lb" class="table-wrap"></div>
+        <p class="note">Bands: ±1.96/√n, the 95 % interval of a sample autocorrelation under white noise.
+          Returns are often close to uncorrelated while squared returns are strongly autocorrelated:
+          large moves follow large moves (volatility clustering). Ljung-Box tests the joint
+          nullity of the first h autocorrelations.</p>
+      </section>
+
+      <section class="panel" data-panel="moments">
+        <label class="inline">Window <input id="mwin" type="number" min="5" max="10000" step="1"> <span id="mwin-unit"></span></label>
+        <div class="chart tall" id="c-mom"></div>
+        <p class="note">Moments of the returns over a moving window of the selected frequency. Mean and
+          volatility are annualised (× periods per year and × √periods per year). Skewness and excess kurtosis
+          are population moments (normal distribution: 0 and 0).</p>
+      </section>
+
+      <section class="panel" data-panel="normality">
+        <div class="chart" id="c-qq"></div>
+        <div class="chart" id="c-ks"></div>
+        <div id="t-norm" class="table-wrap"></div>
+        <p class="note">The mean and the standard deviation of the normal law are estimated from the sample, so the
+          Kolmogorov-Smirnov test is replaced by its Lilliefors version (the classical KS p-value would be too
+          optimistic). Anderson-Darling gives more weight to the tails. With thousands of daily observations
+          even small departures from normality are rejected: look at the QQ plot to see where they are.</p>
+      </section>
+
+      <section class="panel" data-panel="stats">
+        <div id="t-stats" class="table-wrap"></div>
+        <p class="note">Annualised with <span id="ppy-note"></span> periods per year. Arithmetic mean × periods;
+          volatility × √periods; geometric return from the first and last prices of the period.
+          VaR and CVaR: historical, 5 % left tail, per period.</p>
+      </section>
+
+      <section class="panel" data-panel="compare">
+        <div class="pick" id="pick-compare"></div>
+        <div class="chart" id="c-cmp"></div>
+        <p class="note">All series start at 1 on the first date they have in common, in the currency and series
+          (total return or price) chosen on the left. Comparing a price index (PR) with a total-return series
+          (TR) understates the price index by the dividends.</p>
+      </section>
+
+      <section class="panel" data-panel="rolling">
+        <label class="inline">Horizon
+          <select id="horizon">
+            <option value="1">1 year</option><option value="3">3 years</option>
+            <option value="5">5 years</option><option value="10">10 years</option>
+            <option value="20">20 years</option>
+          </select></label>
+        <div class="chart" id="c-roll"></div>
+        <div class="chart" id="c-rollhist"></div>
+        <p class="note">Return over the horizon ending at each date, P<sub>t</sub> / P<sub>t−h</sub> − 1, on the selected
+          frequency. The distribution shows annualised returns. Overlapping windows are not independent
+          observations.</p>
+      </section>
+
+      <section class="panel" data-panel="corr">
+        <div class="pick" id="pick-corr"></div>
+        <div class="chart tall" id="c-heat"></div>
+        <h2 class="sub">Rolling correlation</h2>
+        <div class="row">
+          <label>Asset 1 <select id="ca"></select></label>
+          <label>Asset 2 <select id="cb"></select></label>
+          <label>Window <input id="cw" type="number" min="5" max="10000" step="1"> <span id="cw-unit"></span></label>
+        </div>
+        <div class="chart" id="c-rc"></div>
+        <p class="note">Correlation of returns on the dates the assets have in common. Markets close at different
+          times (Zurich 17:30, New York 22:00 Zurich time), which lowers daily correlations between regions:
+          prefer weekly or monthly returns to compare markets.</p>
+      </section>
+    </main>
+  </div>
+
+  <footer class="foot">
+    Data: EODHD, via a private data store. Restricted access, for teaching.
+    Nothing on this page is investment advice.
+  </footer>
+
+  <script src="vendor/plotly-cartesian.min.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

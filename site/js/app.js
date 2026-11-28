@@ -1,0 +1,591 @@
+// Financial Time Series Analysis — page logic.
+// All calculations run in the browser (js/stats.js); charts use Plotly (vendor/).
+
+import * as S from "./stats.js";
+import { loadCatalogue, loadAsset } from "./data.js";
+
+const DAY = 86400000;
+const PPY = { D: 252, W: 52, M: 12, Y: 1 };
+const UNIT = { D: "days", W: "weeks", M: "months", Y: "years" };
+const FREQ = { D: "daily", W: "weekly", M: "monthly", Y: "yearly" };
+const WIN_DEFAULT = { D: 252, W: 52, M: 36, Y: 10 };
+const CORR_WIN_DEFAULT = { D: 126, W: 52, M: 36, Y: 10 };
+const MAX_PICK = 8;
+
+// Categorical palette (fixed order) and chart ink, from the site's dataviz reference.
+const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
+const BLUE = SERIES[0], RED = "#ec4647", GREY = "#9a9a9a";
+const INK = "#191919", INK2 = "#666666", GRID = "#e7e7e7", AXIS = "#c2c2c2";
+
+const $ = (id) => document.getElementById(id);
+let cat;                       // catalogue
+let state;                     // current view, mirrored in the URL
+const slots = new Map();       // asset id → colour slot in the comparison charts
+
+// ===================================================================== state & URL
+
+const DEFAULTS = {
+  asset: "spi", series: "tr", ccy: "local", from: "", to: "", freq: "D", ret: "simple",
+  tab: "price", log: false, nlags: 20, mwin: 0, horizon: 1, cmp: [], cor: [], ca: "", cb: "", cw: 0,
+};
+
+function readURL() {
+  const q = new URLSearchParams(location.search), s = { ...DEFAULTS };
+  for (const k of Object.keys(DEFAULTS)) {
+    if (!q.has(k)) continue;
+    const v = q.get(k), d = DEFAULTS[k];
+    s[k] = Array.isArray(d) ? v.split(",").filter((id) => cat.byId[id])
+      : typeof d === "number" ? Number(v) || d : typeof d === "boolean" ? v === "1" : v;
+  }
+  if (!cat.byId[s.asset]) s.asset = cat.byId.spi ? "spi" : cat.assets[0].id;
+  if (!PPY[s.freq]) s.freq = "D";
+  return s;
+}
+
+function writeURL() {
+  const q = new URLSearchParams();
+  for (const [k, d] of Object.entries(DEFAULTS)) {
+    const v = state[k];
+    if (Array.isArray(d) ? v.length : v !== d && v !== "") {
+      q.set(k, Array.isArray(v) ? v.join(",") : typeof v === "boolean" ? (v ? "1" : "0") : v);
+    }
+  }
+  const qs = q.toString();
+  history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
+}
+
+function set(patch) {
+  Object.assign(state, patch);
+  writeURL();
+  syncControls();
+  render();
+}
+
+// ===================================================================== series pipeline
+
+const pickKey = (meta) =>
+  state.series === "price" && meta.series.includes("price") ? "price"
+    : meta.series.includes("tr") ? "tr" : "price";
+
+// value in CHF = value × rate, with the last rate known on or before each date (≤ 7 days old)
+function convert(t, v, ft, fv) {
+  const ot = [], ov = [];
+  let j = 0;
+  for (let i = 0; i < t.length; i++) {
+    while (j + 1 < ft.length && ft[j + 1] <= t[i]) j++;
+    if (ft[j] <= t[i] && t[i] - ft[j] <= 7 * DAY) { ot.push(t[i]); ov.push(v[i] * fv[j]); }
+  }
+  return [Float64Array.from(ot), Float64Array.from(ov)];
+}
+
+function periodKey(ms, freq) {
+  const d = Math.floor(ms / DAY);
+  if (freq === "D") return d;
+  if (freq === "W") return Math.floor((d + 3) / 7); // weeks Monday → Sunday (1 Jan 1970 was a Thursday)
+  const dt = new Date(ms);
+  return freq === "M" ? dt.getUTCFullYear() * 12 + dt.getUTCMonth() : dt.getUTCFullYear();
+}
+
+// last observation of each period; k = period key (used to align assets)
+function resample(t, v, freq) {
+  const ot = [], ov = [], ok = [];
+  for (let i = 0; i < t.length; i++) {
+    const k = periodKey(t[i], freq);
+    if (ok.length && ok[ok.length - 1] === k) { ot[ot.length - 1] = t[i]; ov[ov.length - 1] = v[i]; }
+    else { ot.push(t[i]); ov.push(v[i]); ok.push(k); }
+  }
+  return { t: ot, v: Float64Array.from(ov), k: ok };
+}
+
+async function seriesFor(id) {
+  const meta = cat.byId[id], a = await loadAsset(id), key = pickKey(meta);
+  let t = a.t, v = a[key], ccy = meta.currency, warn = "";
+  if (state.ccy === "CHF" && meta.currency !== "CHF") {
+    const fxId = cat.fx[meta.currency];
+    if (fxId) {
+      const f = await loadAsset(fxId);
+      [t, v] = convert(t, v, f.t, f.price);
+      ccy = "CHF";
+    } else warn = `No ${meta.currency}/CHF rate available: shown in ${meta.currency}.`;
+  }
+  const lo = state.from ? Date.parse(state.from + "T00:00:00Z") : -Infinity;
+  const hi = state.to ? Date.parse(state.to + "T00:00:00Z") : Infinity;
+  let i0 = 0, i1 = t.length;
+  while (i0 < t.length && t[i0] < lo) i0++;
+  while (i1 > i0 && t[i1 - 1] > hi) i1--;
+  const r = resample(t.subarray(i0, i1), v.subarray(i0, i1), state.freq);
+  return { id, meta, key, ccy, warn, ...r };
+}
+
+function withReturns(s) {
+  const r = s.v.length > 1 ? S.returns(s.v, state.ret) : new Float64Array(0);
+  return { ...s, r, rt: s.t.slice(1), rk: s.k.slice(1) };
+}
+
+// returns of several assets on their common periods
+function align(list) {
+  const maps = list.map((s) => new Map(s.rk.map((k, i) => [k, i])));
+  const keys = list[0].rk.filter((k) => maps.every((m) => m.has(k)));
+  return {
+    keys,
+    t: keys.map((k) => list[0].rt[maps[0].get(k)]),
+    r: list.map((s, j) => Float64Array.from(keys, (k) => s.r[maps[j].get(k)])),
+  };
+}
+
+// ===================================================================== formatting
+
+const fmtDate = (ms) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+const pct = (x, d = 2) => (Number.isFinite(x) ? `${(x * 100).toFixed(d)} %` : "—");
+const num = (x, d = 4) => (Number.isFinite(x) ? x.toFixed(d) : "—");
+const pval = (p) => (!Number.isFinite(p) ? "—" : p < 1e-4 ? "< 0.0001" : p.toFixed(4));
+const int = (n) => n.toLocaleString("en-GB");
+const shortName = (meta) => meta.id.toUpperCase();
+const seriesLabel = (s) => (s.key === "tr" ? "total return" : "price");
+const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+function table(caption, head, rows) {
+  const th = head.map((h) => `<th scope="col">${h}</th>`).join("");
+  const body = rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td>${c}</td>` : `<th scope="row">${c}</th>`)).join("")}</tr>`).join("");
+  return `<table class="data"><caption>${caption}</caption><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>`;
+}
+
+// ===================================================================== charts
+
+const FONT = { family: getComputedStyle(document.body).fontFamily, size: 13, color: INK };
+const SERIF = "Iowan Old Style, Palatino Linotype, Palatino, Charter, Georgia, serif";
+const CONFIG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] };
+
+function axis(extra = {}) {
+  return { gridcolor: GRID, linecolor: AXIS, zeroline: false, ticks: "outside", tickcolor: AXIS, automargin: true, ...extra };
+}
+
+function layout(title, extra = {}) {
+  const out = {
+    title: { text: title, x: 0, xanchor: "left", font: { family: SERIF, size: 16, color: INK } },
+    font: FONT, paper_bgcolor: "#fff", plot_bgcolor: "#fff",
+    margin: { l: 64, r: 20, t: 48, b: 56 },
+    hovermode: "x unified", hoverlabel: { bgcolor: "#fff", bordercolor: AXIS, font: { color: INK } },
+    legend: { orientation: "h", x: 0, y: -0.16, xanchor: "left", font: { color: INK2 } },
+    xaxis: axis({ type: "date" }), yaxis: axis(),
+    ...extra,
+  };
+  // keep the legend clear of an x-axis title
+  if (out.showlegend !== false && out.xaxis?.title) {
+    out.legend = { ...out.legend, y: -0.3 };
+    out.margin = { ...out.margin, b: 104 };
+  }
+  return out;
+}
+
+const hline = (y, color = AXIS, dash = "solid", xref = "paper", yref = "y") =>
+  ({ type: "line", xref, yref, x0: 0, x1: 1, y0: y, y1: y, line: { color, width: 1, dash } });
+const vline = (x, color = AXIS, dash = "dash") =>
+  ({ type: "line", xref: "x", yref: "paper", x0: x, x1: x, y0: 0, y1: 1, line: { color, width: 1.5, dash } });
+
+function plot(id, traces, lay) {
+  Plotly.react($(id), traces, lay, CONFIG);
+}
+
+function clear(id, message) {
+  Plotly.purge($(id));
+  $(id).innerHTML = message ? `<p class="note">${message}</p>` : "";
+}
+
+// ===================================================================== tabs
+
+const TABS = {
+  async price(s) {
+    const y = Array.from(s.v);
+    plot("c-price", [{ x: s.t, y, type: "scatter", mode: "lines", line: { color: BLUE, width: 1.5 }, name: s.meta.name, hovertemplate: "%{y:,.2f}<extra></extra>" }],
+      layout(`${s.meta.name} — ${seriesLabel(s)}, ${s.ccy}`, { showlegend: false, yaxis: axis({ type: state.log ? "log" : "linear", title: { text: s.ccy } }) }));
+    const dd = S.drawdown(s.v);
+    let iMin = 0; for (let i = 1; i < dd.length; i++) if (dd[i] < dd[iMin]) iMin = i;
+    plot("c-dd", [{ x: s.t, y: Array.from(dd), type: "scatter", mode: "lines", fill: "tozeroy", line: { color: RED, width: 1 }, fillcolor: "rgba(236,70,71,0.18)", name: "Drawdown", hovertemplate: "%{y:.1%}<extra></extra>" }],
+      layout(`Drawdown — maximum ${pct(dd[iMin], 1)} (${fmtDate(s.t[iMin])})`, { showlegend: false, yaxis: axis({ tickformat: ".0%", range: [Math.min(dd[iMin] * 1.05, -0.01), 0] }) }));
+  },
+
+  async trend(s) {
+    const days = s.t.map((ms) => (ms - s.t[0]) / DAY), lp = Array.from(s.v, Math.log);
+    const { slope, intercept } = S.linreg(days, lp);
+    const fit = days.map((d) => intercept + slope * d), res = lp.map((v, i) => v - fit[i]), sd = S.std(res);
+    const band = (k, fill, name) => [
+      { x: s.t, y: fit.map((f) => f + k * sd), mode: "lines", line: { width: 0 }, hoverinfo: "skip", showlegend: false },
+      { x: s.t, y: fit.map((f) => f - k * sd), mode: "lines", line: { width: 0 }, fill: "tonexty", fillcolor: fill, name, hoverinfo: "skip" },
+    ];
+    plot("c-trend", [
+      ...band(2, "rgba(37,125,224,0.07)", "±2σ"), ...band(1, "rgba(37,125,224,0.15)", "±1σ"),
+      { x: s.t, y: lp, mode: "lines", line: { color: INK, width: 1.3 }, name: "ln P", hovertemplate: "%{y:.3f}" },
+      { x: s.t, y: fit, mode: "lines", line: { color: RED, width: 2, dash: "dash" }, name: `OLS trend, slope ${pct(slope * 365.25, 2)} per year (log)`, hovertemplate: "%{y:.3f}" },
+    ], layout(`Log price and linear trend — ${s.meta.name}`, { yaxis: axis({ title: { text: "ln P" } }) }));
+    const z = res.map((r) => r / sd);
+    plot("c-z", [{ x: s.t, y: z, mode: "lines", line: { color: INK, width: 1.2 }, name: "z", hovertemplate: "%{y:.2f}σ<extra></extra>" }],
+      layout("Distance from the trend, in standard deviations", {
+        showlegend: false, yaxis: axis({ title: { text: "σ" }, zeroline: true, zerolinecolor: AXIS }),
+        shapes: [hline(1, AXIS, "dash"), hline(-1, AXIS, "dash"), hline(2, AXIS, "dot"), hline(-2, AXIS, "dot")],
+      }));
+  },
+
+  async returns(s) {
+    const r = s.r, sd = S.std(r), unit = FREQ[state.freq];
+    plot("c-ret", [{ x: s.rt, y: Array.from(r), mode: "lines", line: { color: BLUE, width: 1 }, name: "Return", hovertemplate: "%{y:.2%}<extra></extra>" }],
+      layout(`${unit[0].toUpperCase() + unit.slice(1)} ${state.ret} returns — ${s.meta.name}`, {
+        showlegend: false, yaxis: axis({ tickformat: ".1%" }),
+        shapes: [hline(2 * sd, RED, "dash"), hline(-2 * sd, RED, "dash")],
+        annotations: [{ xref: "paper", x: 1, y: 2 * sd, text: "+2σ", showarrow: false, xanchor: "right", yanchor: "bottom", font: { color: INK2, size: 12 } },
+          { xref: "paper", x: 1, y: -2 * sd, text: "−2σ", showarrow: false, xanchor: "right", yanchor: "top", font: { color: INK2, size: 12 } }],
+      }));
+    const x = Float64Array.from(r, (v) => v * 100);
+    const m = S.mean(x), sx = S.std(x), tf = S.studentFit(x), tx = S.studentFitFixed(x);
+    const grid = S.linspace(S.min(x), S.max(x), 300);
+    const nb = Math.max(20, Math.min(200, Math.ceil(2 * Math.sqrt(x.length))));
+    const line = (y, name, color, dash) => ({ x: grid, y, mode: "lines", name, line: { color, width: 2, dash }, hovertemplate: "%{y:.4f}" });
+    plot("c-hist", [
+      { x: Array.from(x), type: "histogram", histnorm: "probability density", nbinsx: nb, marker: { color: "rgba(154,154,154,0.45)", line: { width: 0 } }, name: "Observed", hovertemplate: "%{y:.4f}" },
+      line(grid.map((g) => S.normPdf(g, m, sx)), "Normal", SERIES[0]),
+      line(grid.map((g) => S.studentPdf(g, tf.df, tf.loc, tf.scale)), "Student-t (MLE)", SERIES[1], "dash"),
+      line(grid.map((g) => S.studentPdf(g, tx.df, tx.loc, tx.scale)), "Student-t (fixed mean and s.d.)", SERIES[2], "dot"),
+      line(S.kde(x, grid), "Kernel density", SERIES[3]),
+    ], layout("Distribution of returns (%)", { hovermode: "closest", bargap: 0.02, xaxis: axis({ title: { text: "Return (%)" } }), yaxis: axis({ title: { text: "Density" } }) }));
+    $("t-fit").innerHTML = table("Fitted distributions (returns in %)",
+      ["Distribution", "Degrees of freedom ν", "Location", "Scale", "Standard deviation", "Log-likelihood"], [
+        ["Normal", "∞", num(m), num(sx), num(sx), num(S.normalLoglik(x, m, sx), 1)],
+        ["Student-t (MLE)", num(tf.df, 3), num(tf.loc), num(tf.scale), tf.df > 2 ? num(tf.scale * Math.sqrt(tf.df / (tf.df - 2))) : "∞ (ν ≤ 2)", num(tf.loglik, 1)],
+        ["Student-t (fixed mean and s.d.)", num(tx.df, 3), num(tx.loc), num(tx.scale), num(tx.sd), num(tx.loglik, 1)],
+      ]);
+  },
+
+  async acf(s) {
+    const r = s.r, n = r.length;
+    const lags = Math.max(1, Math.min(state.nlags, Math.floor(n / 4)));
+    const x = Array.from(r.subarray(0, n - 1)), y = Array.from(r.subarray(1));
+    const { slope, intercept } = S.linreg(x, y);
+    const xr = [S.min(x), S.max(x)];
+    plot("c-scatter", [
+      { x, y, mode: "markers", type: n > 4000 ? "scattergl" : "scatter", marker: { color: BLUE, size: 5, opacity: 0.35 }, name: "Returns", hovertemplate: "r(t−1) %{x:.2%}<br>r(t) %{y:.2%}<extra></extra>" },
+      { x: xr, y: xr.map((v) => intercept + slope * v), mode: "lines", line: { color: RED, width: 2 }, name: `OLS: r(t) = ${slope.toFixed(3)} r(t−1) + ${intercept.toExponential(2)}` },
+    ], layout("Return against the previous return", { hovermode: "closest", xaxis: axis({ tickformat: ".1%", title: { text: "r(t−1)" } }), yaxis: axis({ tickformat: ".1%", title: { text: "r(t)" } }) }));
+    const band = 1.96 / Math.sqrt(n), ks = Array.from({ length: lags }, (_, i) => i + 1);
+    const bars = (vals, xa, ya, name) => ({ x: ks, y: vals.slice(1), type: "bar", marker: { color: BLUE }, width: 0.5, xaxis: xa, yaxis: ya, name, hovertemplate: "lag %{x}: %{y:.3f}<extra></extra>" });
+    const bandShapes = (xa, ya) => [band, -band].map((b) => ({ type: "line", xref: `${xa} domain`, yref: ya, x0: 0, x1: 1, y0: b, y1: b, line: { color: RED, width: 1, dash: "dash" } }));
+    const twin = (title, a, b, la, lb) => {
+      const lay = layout(title, { showlegend: false, hovermode: "closest",
+        xaxis: axis({ type: "linear", domain: [0, 0.46], title: { text: "Lag" }, dtick: lags > 20 ? 5 : 1 }),
+        xaxis2: axis({ type: "linear", domain: [0.54, 1], title: { text: "Lag" }, dtick: lags > 20 ? 5 : 1, anchor: "y2" }),
+        yaxis: axis({ title: { text: la }, zeroline: true, zerolinecolor: AXIS }),
+        yaxis2: axis({ title: { text: lb }, anchor: "x2", zeroline: true, zerolinecolor: AXIS }),
+        shapes: [...bandShapes("x", "y"), ...bandShapes("x2", "y2")] });
+      return [[bars(a, "x", "y", la), bars(b, "x2", "y2", lb)], lay];
+    };
+    plot("c-acf", ...twin("Autocorrelation of returns", S.acf(r, lags), S.pacf(r, lags), "ACF", "PACF"));
+    const r2 = r.map((v) => v * v), ar = r.map((v) => Math.abs(v));
+    plot("c-acf2", ...twin("Autocorrelation of squared and absolute returns (volatility clustering)", S.acf(r2, lags), S.acf(ar, lags), "ACF of r²", "ACF of |r|"));
+    const h1 = Math.min(10, lags), h2 = lags;
+    const lbRow = (label, x, h) => { const t = S.ljungBox(x, h); return [label, String(h), num(t.stat, 2), pval(t.p), t.p < 0.05 ? '<span class="reject">Reject</span>' : "Do not reject"]; };
+    const rows = [lbRow("Returns r", r, h1), lbRow("Squared returns r²", r2, h1)];
+    if (h2 !== h1) rows.push(lbRow("Returns r", r, h2), lbRow("Squared returns r²", r2, h2));
+    $("t-lb").innerHTML = table("Ljung-Box test — H₀: no autocorrelation up to lag h", ["Series", "h", "Q", "p-value", "At 5 %"], rows);
+  },
+
+  async moments(s) {
+    const w = state.mwin || WIN_DEFAULT[state.freq];
+    $("mwin").value = w;
+    $("mwin-unit").textContent = `${UNIT[state.freq]}${state.freq === "D" ? " (trading days)" : ""}`;
+    if (s.r.length <= w) return clear("c-mom", `Not enough observations for a window of ${w} ${UNIT[state.freq]}: choose a shorter window or a longer period.`);
+    const m = S.rollingMoments(s.r, w), ppy = PPY[state.freq], x = s.rt.slice(w - 1);
+    const tail = (a, f = (v) => v) => Array.from(a.subarray(w - 1), f);
+    const tr = (y, xa, ya, fmt) => ({ x, y, xaxis: xa, yaxis: ya, mode: "lines", line: { color: INK, width: 1.3 }, hovertemplate: `%{y:${fmt}}<extra></extra>` });
+    const titles = ["Mean (annualised)", "Volatility (annualised)", "Skewness", "Excess kurtosis"];
+    const ann = titles.map((text, i) => ({ text: `<b>${text}</b>`, showarrow: false, xref: `x${i ? i + 1 : ""} domain`, yref: `y${i ? i + 1 : ""} domain`, x: 0, y: 1.12, xanchor: "left", font: { family: SERIF, size: 14 } }));
+    const lay = layout(`Rolling moments over ${w} ${UNIT[state.freq]} — ${s.meta.name}`, {
+      showlegend: false, grid: { rows: 2, columns: 2, pattern: "independent", ygap: 0.28, xgap: 0.12 }, annotations: ann,
+      margin: { l: 64, r: 20, t: 70, b: 48 },
+    });
+    ["", "2", "3", "4"].forEach((k, i) => {
+      lay[`xaxis${k}`] = axis({ type: "date" });
+      lay[`yaxis${k}`] = axis({ tickformat: i < 2 ? ".0%" : ".1f", zeroline: i !== 1, zerolinecolor: AXIS });
+    });
+    plot("c-mom", [
+      tr(tail(m.mean, (v) => v * ppy), "x", "y", ".2%"), tr(tail(m.sd, (v) => v * Math.sqrt(ppy)), "x2", "y2", ".2%"),
+      tr(tail(m.skew), "x3", "y3", ".2f"), tr(tail(m.kurt), "x4", "y4", ".2f"),
+    ], lay);
+  },
+
+  async normality(s) {
+    const r = s.r, q = S.qq(r), m = S.mean(r), sd = S.std(r), n = r.length;
+    const step = Math.max(1, Math.floor(n / 4000)), idx = [];
+    for (let i = 0; i < n; i += step) idx.push(i);
+    if (idx[idx.length - 1] !== n - 1) idx.push(n - 1);
+    const ends = [q.theoretical[0], q.theoretical[n - 1]];
+    plot("c-qq", [
+      { x: idx.map((i) => q.theoretical[i]), y: idx.map((i) => q.sample[i]), mode: "markers", marker: { color: BLUE, size: 5, opacity: 0.6 }, name: "Sample quantiles", hovertemplate: "z %{x:.2f}<br>r %{y:.2%}<extra></extra>" },
+      { x: ends, y: ends.map((z) => m + sd * z), mode: "lines", line: { color: RED, width: 2 }, name: "Normal with the sample mean and s.d." },
+    ], layout("Normal QQ plot", { hovermode: "closest", xaxis: axis({ title: { text: "Normal quantile" } }), yaxis: axis({ title: { text: "Return" }, tickformat: ".1%" }) }));
+    const lf = S.lilliefors(r), jb = S.jarqueBera(r), ad = S.andersonDarling(r);
+    const z = q.sample, grid = S.linspace(z[0], z[n - 1], 600);
+    const fAt = S.normCdf(lf.at, m, sd);
+    let iAt = 0; while (iAt + 1 < n && z[iAt + 1] <= lf.at) iAt++;
+    const e1 = (iAt + 1) / n, e0 = iAt / n, eAt = Math.abs(e1 - fAt) > Math.abs(e0 - fAt) ? e1 : e0;
+    plot("c-ks", [
+      { x: idx.map((i) => z[i]), y: idx.map((i) => (i + 1) / n), mode: "lines", line: { color: BLUE, width: 2, shape: "hv" }, name: "Empirical CDF" },
+      { x: grid, y: grid.map((g) => S.normCdf(g, m, sd)), mode: "lines", line: { color: RED, width: 2, dash: "dash" }, name: "Normal CDF" },
+      { x: [lf.at, lf.at], y: [eAt, fAt], mode: "lines", line: { color: INK, width: 3 }, name: `Largest gap D = ${lf.stat.toFixed(4)}` },
+    ], layout("Empirical and normal distribution functions (Lilliefors)", { hovermode: "closest", xaxis: axis({ tickformat: ".1%", title: { text: "Return" } }), yaxis: axis({ title: { text: "Cumulative probability" } }) }));
+    const row = (name, t) => [name, num(t.stat, 4), pval(t.p), t.p < 0.05 ? '<span class="reject">Reject normality</span>' : "Do not reject"];
+    $("t-norm").innerHTML = table(`Normality tests — ${int(n)} observations`, ["Test", "Statistic", "p-value", "At 5 %"], [
+      row("Jarque-Bera", jb), row("Lilliefors (Kolmogorov-Smirnov, estimated parameters)", lf), row("Anderson-Darling (A²)", ad),
+    ]);
+  },
+
+  async stats(s) {
+    const r = s.r, ppy = PPY[state.freq], n = r.length;
+    let iMin = 0, iMax = 0;
+    for (let i = 1; i < n; i++) { if (r[i] < r[iMin]) iMin = i; if (r[i] > r[iMax]) iMax = i; }
+    const dd = S.drawdown(s.v); let iDD = 0; for (let i = 1; i < dd.length; i++) if (dd[i] < dd[iDD]) iDD = i;
+    const vc = S.varCvar(r, 0.05), m = S.mean(r), sd = S.std(r);
+    const years = (s.t[s.t.length - 1] - s.t[0]) / (365.25 * DAY);
+    const cagr = (s.v[s.v.length - 1] / s.v[0]) ** (1 / years) - 1;
+    const u = FREQ[state.freq];
+    $("ppy-note").textContent = String(ppy);
+    $("t-stats").innerHTML = table(`${s.meta.name} — ${seriesLabel(s)}, ${s.ccy}, ${u} ${state.ret} returns`, ["Statistic", "Value"], [
+      ["Observations (returns)", int(n)],
+      ["Period", `${fmtDate(s.t[0])} – ${fmtDate(s.t[s.t.length - 1])} (${years.toFixed(1)} years)`],
+      [`Mean (${u})`, pct(m, 4)], [`Median (${u})`, pct(S.median(r), 4)],
+      ["Minimum", `${pct(r[iMin], 2)} (${fmtDate(s.rt[iMin])})`], ["Maximum", `${pct(r[iMax], 2)} (${fmtDate(s.rt[iMax])})`],
+      [`Standard deviation (${u})`, pct(sd, 4)],
+      ["Skewness", num(S.skewness(r), 4)], ["Excess kurtosis (normal = 0)", num(S.kurtosis(r), 4)],
+      ["VaR 5 %", pct(vc.var, 4)], ["CVaR 5 % (expected shortfall)", pct(vc.cvar, 4)],
+      ["Maximum drawdown", `${pct(dd[iDD], 2)} (trough ${fmtDate(s.t[iDD])})`],
+      ["Annualised mean (arithmetic)", pct(m * ppy, 2)], ["Annualised volatility", pct(sd * Math.sqrt(ppy), 2)],
+      ["Annualised geometric return", pct(cagr, 2)],
+    ]);
+  },
+
+  async compare() {
+    const ids = state.cmp.length ? state.cmp : [state.asset];
+    picker("pick-compare", ids, (next) => set({ cmp: next }));
+    const list = await Promise.all(ids.map(seriesFor));
+    const start = Math.max(...list.map((s) => s.t[0] ?? Infinity));
+    const traces = [];
+    for (const s of list) {
+      let i0 = 0; while (i0 < s.t.length && s.t[i0] < start) i0++;
+      if (i0 >= s.t.length) continue;
+      const base = s.v[i0], x = s.t.slice(i0), y = Array.from(s.v.subarray(i0), (v) => v / base);
+      const yrs = (x[x.length - 1] - x[0]) / (365.25 * DAY);
+      const g = yrs > 0 ? (y[y.length - 1]) ** (1 / yrs) - 1 : NaN;
+      traces.push({ x, y, mode: "lines", line: { color: colour(s.id), width: 2 }, name: `${shortName(s.meta)} · ${s.meta.kind} · ${s.ccy} · ${pct(g, 1)} p.a.`, hovertemplate: `${shortName(s.meta)} %{y:.3f}<extra></extra>` });
+    }
+    if (!traces.length) return clear("c-cmp", "The selected assets have no period in common.");
+    plot("c-cmp", traces, layout(`Growth of 1 from ${fmtDate(start)}`, { yaxis: axis({ type: state.log ? "log" : "linear", title: { text: "Value of 1 invested" } }) }));
+  },
+
+  async rolling(s) {
+    const h = state.horizon, w = Math.round(h * PPY[state.freq]);
+    if (s.v.length <= w) {
+      clear("c-roll", `Not enough data for a ${h}-year horizon: choose a longer period or a shorter horizon.`);
+      return clear("c-rollhist");
+    }
+    const x = s.t.slice(w), rr = Float64Array.from(x, (_, i) => s.v[i + w] / s.v[i] - 1);
+    const an = Float64Array.from(rr, (v) => (1 + v) ** (1 / h) - 1);
+    const mean = S.mean(rr), med = S.median(rr), pneg = an.filter((v) => v < 0).length / an.length;
+    plot("c-roll", [{ x, y: Array.from(rr), mode: "lines", line: { color: BLUE, width: 1.5 }, name: `${h}-year return`, hovertemplate: "%{y:.1%}<extra></extra>" }],
+      layout(`${h}-year return ending at each date — ${s.meta.name}`, {
+        showlegend: false, yaxis: axis({ tickformat: ".0%", zeroline: true, zerolinecolor: AXIS }),
+        shapes: [hline(mean, INK, "solid"), hline(med, SERIES[1], "dash")],
+        annotations: [{ xref: "paper", x: 1, y: mean, text: `Mean ${pct(mean, 1)}`, showarrow: false, bgcolor: "rgba(255,255,255,0.85)", xanchor: "right", yanchor: mean >= med ? "bottom" : "top", font: { color: INK, size: 12 } },
+          { xref: "paper", x: 0, y: med, text: `Median ${pct(med, 1)}`, showarrow: false, bgcolor: "rgba(255,255,255,0.85)", xanchor: "left", yanchor: mean >= med ? "top" : "bottom", font: { color: INK2, size: 12 } }],
+      }));
+    plot("c-rollhist", [{ x: Array.from(an, (v) => v * 100), type: "histogram", histnorm: "probability density", xbins: { size: h === 1 ? 2 : 1 }, marker: { color: "rgba(37,125,224,0.7)", line: { width: 0 } }, name: "Distribution", hovertemplate: "%{x}: %{y:.4f}<extra></extra>" }],
+      layout(`Distribution of annualised ${h}-year returns — P(return < 0) = ${pct(pneg, 1)}`, {
+        showlegend: false, hovermode: "closest", bargap: 0.04, xaxis: axis({ title: { text: "Annualised return (%)" } }), yaxis: axis({ title: { text: "Density" } }),
+        shapes: [vline(0, RED)],
+      }));
+  },
+
+  async corr(s) {
+    const ids = state.cor.length ? state.cor : [state.asset];
+    picker("pick-corr", ids, (next) => set({ cor: next }));
+    if (ids.length < 2) clear("c-heat", "Select at least two assets to see the correlation matrix.");
+    else {
+      const list = (await Promise.all(ids.map(seriesFor))).map(withReturns);
+      const a = align(list);
+      if (a.keys.length < 3) clear("c-heat", "The selected assets have too few dates in common.");
+      else {
+        const k = list.length, z = [];
+        for (let i = 0; i < k; i++) { z.push([]); for (let j = 0; j < k; j++) z[i].push(i === j ? 1 : S.corr(a.r[i], a.r[j])); }
+        const names = list.map((x) => shortName(x.meta));
+        plot("c-heat", [{ z, x: names, y: names, type: "heatmap", zmin: -1, zmax: 1,
+          colorscale: [[0, "#1757ac"], [0.25, "#84b9f3"], [0.5, "#efefef"], [0.75, "#f4a3a3"], [1, "#c8302f"]],
+          text: z.map((row) => row.map((v) => v.toFixed(2))), texttemplate: "%{text}", hovertemplate: "%{y} / %{x}: %{z:.3f}<extra></extra>",
+          xgap: 2, ygap: 2, colorbar: { thickness: 12, outlinewidth: 0 } }],
+          layout(`Correlation of ${FREQ[state.freq]} returns — ${fmtDate(a.t[0])} to ${fmtDate(a.t[a.t.length - 1])}, ${int(a.keys.length)} observations`, {
+            hovermode: "closest", xaxis: axis({ type: "category", ticks: "" }), yaxis: axis({ type: "category", autorange: "reversed", ticks: "" }),
+          }));
+      }
+    }
+    // rolling correlation of a pair
+    const all = cat.assets;
+    for (const id of ["ca", "cb"]) {
+      const sel = $(id);
+      if (!sel.options.length) sel.innerHTML = optionsHTML(all);
+    }
+    const ca = state.ca || ids[0] || state.asset, cb = state.cb || ids.find((x) => x !== ca) || (ca === "sp500-tr" ? "spi" : "sp500-tr");
+    $("ca").value = ca; $("cb").value = cb;
+    const w = state.cw || CORR_WIN_DEFAULT[state.freq];
+    $("cw").value = w; $("cw-unit").textContent = UNIT[state.freq];
+    if (ca === cb) return clear("c-rc", "Choose two different assets.");
+    const pair = (await Promise.all([ca, cb].map(seriesFor))).map(withReturns);
+    const a = align(pair);
+    if (a.keys.length <= w) return clear("c-rc", `Not enough common observations for a window of ${w} ${UNIT[state.freq]}.`);
+    const rc = S.rollingCorr(a.r[0], a.r[1], w), x = a.t.slice(w - 1), y = Array.from(rc.subarray(w - 1));
+    const mc = S.mean(y), full = S.corr(a.r[0], a.r[1]);
+    plot("c-rc", [{ x, y, mode: "lines", line: { color: SERIES[6], width: 1.5 }, name: "Rolling correlation", hovertemplate: "%{y:.2f}<extra></extra>" }],
+      layout(`${shortName(pair[0].meta)} and ${shortName(pair[1].meta)} — correlation over ${w} ${UNIT[state.freq]} (whole period ${full.toFixed(2)})`, {
+        showlegend: false, yaxis: axis({ range: [-1, 1], zeroline: true, zerolinecolor: AXIS }),
+        shapes: [hline(mc, RED, "dot")],
+        annotations: [{ xref: "paper", x: 1, y: mc, text: `Mean ${mc.toFixed(2)}`, showarrow: false, xanchor: "right", yanchor: "bottom", font: { color: INK2, size: 12 } }],
+      }));
+  },
+};
+
+// stable colour per asset in the multi-asset charts (colour follows the asset, not its rank)
+function colour(id) {
+  if (!slots.has(id)) {
+    const used = new Set(slots.values());
+    slots.set(id, SERIES.findIndex((_, i) => !used.has(i)));
+  }
+  return SERIES[slots.get(id)] ?? GREY;
+}
+
+function picker(boxId, chosen, onChange) {
+  const box = $(boxId), groups = {};
+  for (const a of cat.assets) (groups[a.group] ??= []).push(a);
+  for (const id of [...slots.keys()]) if (!chosen.includes(id)) slots.delete(id);
+  chosen.forEach(colour);
+  box.innerHTML = Object.entries(groups).map(([g, list]) => `<fieldset><legend>${esc(g)}</legend>${list.map((a) => {
+    const on = chosen.includes(a.id), full = !on && chosen.length >= MAX_PICK;
+    return `<label title="${esc(a.name)}"><input type="checkbox" value="${a.id}" ${on ? "checked" : ""} ${full ? "disabled" : ""}> ${esc(shortName(a))} <span class="asset-note">${esc(a.name)}</span>${boxId === "pick-compare" && on ? `<span class="swatch" style="background:${colour(a.id)}"></span>` : ""}</label>`;
+  }).join("")}</fieldset>`).join("");
+  box.onchange = (e) => {
+    const id = e.target.value;
+    onChange(e.target.checked ? [...chosen, id] : chosen.filter((x) => x !== id));
+  };
+}
+
+// ===================================================================== controls
+
+function optionsHTML(list) {
+  const groups = {};
+  for (const a of list) (groups[a.group] ??= []).push(a);
+  return Object.entries(groups).map(([g, l]) => `<optgroup label="${esc(g)}">${l.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</optgroup>`).join("");
+}
+
+function fillAssets(filter = "") {
+  const f = filter.trim().toLowerCase();
+  const list = cat.assets.filter((a) => !f || `${a.name} ${a.id} ${a.group}`.toLowerCase().includes(f) || a.id === state.asset);
+  $("asset").innerHTML = optionsHTML(list);
+  $("asset").value = state.asset;
+}
+
+function syncControls() {
+  const meta = cat.byId[state.asset];
+  $("asset").value = state.asset;
+  $("asset-meta").innerHTML = `<span class="badge">${meta.kind}</span><span class="badge">${meta.currency}</span> ${fmtDate(Date.parse(meta.start))} – ${fmtDate(Date.parse(meta.end))}` +
+    (meta.note ? `<div class="asset-note">${esc(meta.note)}</div>` : "");
+  for (const el of document.querySelectorAll('input[name="series"]')) {
+    const ok = meta.series.includes(el.value);
+    el.disabled = !ok; el.parentElement.classList.toggle("disabled", !ok);
+    el.checked = el.value === pickKey(meta);
+  }
+  // an asset quoted in CHF has nothing to convert: one option only
+  const inChf = meta.currency === "CHF";
+  $("ccy-local").textContent = meta.currency;
+  for (const el of document.querySelectorAll('input[name="ccy"]')) {
+    el.checked = inChf ? el.value === "local" : el.value === state.ccy;
+    if (el.value === "CHF") el.parentElement.hidden = inChf;
+  }
+  $("from").value = state.from; $("to").value = state.to;
+  $("from").min = $("to").min = meta.start; $("from").max = $("to").max = meta.end;
+  $("freq").value = state.freq; $("ret").value = state.ret;
+  $("logscale").checked = state.log; $("nlags").value = state.nlags; $("horizon").value = String(state.horizon);
+  for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === state.tab));
+  for (const p of document.querySelectorAll(".panel")) p.classList.toggle("active", p.dataset.panel === state.tab);
+}
+
+function bind() {
+  $("asset-search").addEventListener("input", (e) => fillAssets(e.target.value));
+  $("asset").addEventListener("change", (e) => set({ asset: e.target.value }));
+  for (const el of document.querySelectorAll('input[name="series"]')) el.addEventListener("change", () => set({ series: el.value }));
+  for (const el of document.querySelectorAll('input[name="ccy"]')) el.addEventListener("change", () => set({ ccy: el.value }));
+  $("from").addEventListener("change", (e) => set({ from: e.target.value }));
+  $("to").addEventListener("change", (e) => set({ to: e.target.value }));
+  $("full").addEventListener("click", () => set({ from: "", to: "" }));
+  $("freq").addEventListener("change", (e) => set({ freq: e.target.value, mwin: 0, cw: 0 }));
+  $("ret").addEventListener("change", (e) => set({ ret: e.target.value }));
+  $("logscale").addEventListener("change", (e) => set({ log: e.target.checked }));
+  $("nlags").addEventListener("change", (e) => set({ nlags: Math.max(5, Math.min(60, Number(e.target.value) || 20)) }));
+  $("mwin").addEventListener("change", (e) => set({ mwin: Math.max(5, Number(e.target.value) || 0) }));
+  $("horizon").addEventListener("change", (e) => set({ horizon: Number(e.target.value) }));
+  $("ca").addEventListener("change", (e) => set({ ca: e.target.value }));
+  $("cb").addEventListener("change", (e) => set({ cb: e.target.value }));
+  $("cw").addEventListener("change", (e) => set({ cw: Math.max(5, Number(e.target.value) || 0) }));
+  for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => set({ tab: b.dataset.tab }));
+  $("copy-link").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(location.href); $("copy-link").textContent = "Link copied"; }
+    catch { $("copy-link").textContent = location.href; }
+    setTimeout(() => ($("copy-link").textContent = "Copy a link to this view"), 2500);
+  });
+  // the log-scale box sits in the Price panel but also drives the comparison chart
+  const cmpLog = document.createElement("label");
+  cmpLog.className = "inline";
+  cmpLog.innerHTML = '<input type="checkbox"> Logarithmic scale';
+  $("c-cmp").before(cmpLog);
+  const box = cmpLog.querySelector("input");
+  box.addEventListener("change", () => set({ log: box.checked }));
+  new MutationObserver(() => (box.checked = state.log)).observe($("logscale"), { attributes: true });
+  box.checked = state.log;
+}
+
+// ===================================================================== render
+
+let ticket = 0;
+async function render() {
+  const mine = ++ticket;
+  try {
+    const s = withReturns(await seriesFor(state.asset));
+    if (mine !== ticket) return;
+    const n = s.r.length;
+    $("summary").innerHTML = `<strong>${esc(s.meta.name)}</strong> · ${seriesLabel(s)} · ${s.ccy} · ${FREQ[state.freq]} ${state.ret} returns` +
+      (s.t.length ? ` · ${fmtDate(s.t[0])} – ${fmtDate(s.t[s.t.length - 1])} · ${int(n)} returns` : "") +
+      (s.warn ? ` <span class="asset-note">${esc(s.warn)}</span>` : "");
+    if (n < 10 && !["compare", "corr"].includes(state.tab)) {
+      for (const el of document.querySelectorAll(`.panel.active .chart`)) clear(el.id, "Too few observations for this period and frequency.");
+      return;
+    }
+    await TABS[state.tab](s);
+  } catch (e) {
+    console.error(e);
+    $("summary").innerHTML = `<span class="reject">Could not compute this view: ${esc(e.message)}</span>`;
+  }
+}
+
+async function main() {
+  try {
+    cat = await loadCatalogue();
+  } catch (e) {
+    $("loading").textContent = `The data could not be loaded (${e.message}).`;
+    return;
+  }
+  if (typeof Plotly === "undefined") { $("loading").textContent = "The chart library could not be loaded."; return; }
+  state = readURL();
+  fillAssets();
+  bind();
+  syncControls();
+  $("loading").hidden = true;
+  $("app").hidden = false;
+  writeURL();
+  await render();
+}
+
+main();
