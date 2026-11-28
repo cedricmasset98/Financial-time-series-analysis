@@ -16,6 +16,16 @@
 
   <div id="loading" class="loading">Loading…</div>
 
+  <form id="login" class="login" hidden autocomplete="off">
+    <h2>Access code</h2>
+    <p>The data on this page are licensed and reserved for the participants of the course.
+      Enter the access code you were given.</p>
+    <input id="code" type="password" autocomplete="current-password" aria-label="Access code" placeholder="Access code" required>
+    <label class="inline"><input id="remember" type="checkbox"> Remember on this device</label>
+    <button type="submit">Open</button>
+    <p id="login-msg" class="login-msg" role="alert"></p>
+  </form>
+
   <div id="app" class="layout" hidden>
     <aside class="controls" aria-label="Settings">
       <section>
@@ -68,7 +78,8 @@
         </select>
       </section>
 
-      <p class="share"><button id="copy-link" type="button" class="link-btn">Copy a link to this view</button></p>
+      <p class="share"><button id="copy-link" type="button" class="link-btn">Copy a link to this view</button><br>
+        <button id="lock" type="button" class="link-btn" hidden>Lock this device</button></p>
     </aside>
 
     <main>

@@ -4,8 +4,10 @@ Open the assembled site in a headless browser and go through every tab.
 
     python3 scripts/build_site.py
     python3 tests/check_site.py [--shots DIR]
+    SITE_CODE="..." python3 scripts/build_site.py && SITE_CODE="..." python3 tests/check_site.py
 
-Fails if the page logs an error, if a chart stays empty, or if a view shows an error
+For an encrypted build, the test also checks that no data file is left in clear, that a
+wrong code is refused and that the right code opens the page. Fails if the page logs an error, if a chart stays empty, or if a view shows an error
 message. With --shots, saves a screenshot of each view.
 """
 
@@ -13,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import os
 import http.server
 import sys
 import threading
@@ -64,6 +67,23 @@ def main() -> int:
         errors: list[str] = []
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: errors.append(str(e)))
+        if (SITE / "crypto.json").exists():
+            clear = [str(f.relative_to(SITE)) for f in [SITE / "catalogue.json", *(SITE / "data").glob("*.json")] if f.exists()]
+            if clear:
+                problems.append(f"data in clear in an encrypted build: {clear}")
+            code = os.environ.get("SITE_CODE", "")
+            page.goto(f"http://127.0.0.1:{port}/")
+            page.wait_for_selector("#login:not([hidden])", timeout=15000)
+            page.fill("#code", "not the right code at all")
+            page.click("#login button")
+            page.wait_for_function("() => document.querySelector('#login-msg').textContent.includes('Wrong')", timeout=30000)
+            print("  access code          wrong code refused")
+            page.fill("#code", code.upper() + "  ")  # normalisation: case and spaces do not matter
+            page.click("#login button")
+            page.wait_for_selector("#app:not([hidden])", timeout=30000)
+            print("  access code          right code accepted")
+            if args.shots:
+                args.shots.mkdir(parents=True, exist_ok=True)
         for name, qs in VIEWS:
             errors.clear()
             page.goto(f"http://127.0.0.1:{port}/{qs}")

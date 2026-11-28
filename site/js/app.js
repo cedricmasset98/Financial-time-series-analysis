@@ -2,7 +2,7 @@
 // All calculations run in the browser (js/stats.js); charts use Plotly (vendor/).
 
 import * as S from "./stats.js";
-import { loadCatalogue, loadAsset } from "./data.js";
+import { init, unlock, unlockFromStorage, forget, loadCatalogue, loadAsset } from "./data.js";
 
 const DAY = 86400000;
 const PPY = { D: 252, W: 52, M: 12, Y: 1 };
@@ -570,14 +570,41 @@ async function render() {
   }
 }
 
+function askCode() {
+  return new Promise((resolve) => {
+    $("loading").hidden = true;
+    $("login").hidden = false;
+    $("code").focus();
+    $("login").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = $("login").querySelector("button"), msg = $("login-msg");
+      btn.disabled = true; msg.className = "login-msg"; msg.textContent = "Checking…";
+      const ok = await unlock($("code").value, $("remember").checked).catch(() => false);
+      btn.disabled = false;
+      if (!ok) { msg.className = "login-msg error"; msg.textContent = "Wrong code."; $("code").select(); return; }
+      $("login").hidden = true; $("loading").hidden = false; $("code").value = "";
+      resolve();
+    });
+  });
+}
+
 async function main() {
+  if (typeof Plotly === "undefined") { $("loading").textContent = "The chart library could not be loaded."; return; }
   try {
+    if ((await init()) === "encrypted") {
+      if (!window.isSecureContext || !crypto.subtle || typeof DecompressionStream === "undefined") {
+        $("loading").textContent = "This browser cannot decrypt the data: use a recent version of Chrome, Edge, Firefox or Safari.";
+        return;
+      }
+      if (!(await unlockFromStorage())) await askCode();
+      $("lock").hidden = false;
+      $("lock").addEventListener("click", () => { forget(); location.reload(); });
+    }
     cat = await loadCatalogue();
   } catch (e) {
     $("loading").textContent = `The data could not be loaded (${e.message}).`;
     return;
   }
-  if (typeof Plotly === "undefined") { $("loading").textContent = "The chart library could not be loaded."; return; }
   state = readURL();
   fillAssets();
   bind();

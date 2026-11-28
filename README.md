@@ -43,5 +43,19 @@ python3 tests/test_stats.py && python3 tests/check_site.py
 US prices (VT, EEM, BRK-B) come from the `eodhd-us` release of market-data; the build
 downloads the shards it needs with `gh`, which must have read access to market-data.
 
+## Publication
+
+`.github/workflows/deploy.yml` builds the site, encrypts it and publishes it on GitHub Pages
+(cedricmasset.ch/financial-time-series-analysis): at every push to `main` that touches the
+site, every Monday, and on demand (Actions → Deploy site → Run workflow). It needs two
+repository secrets: `MARKET_DATA_TOKEN` (read-only on market-data) and `SITE_CODE` (the
+access code). To change the code: update `SITE_CODE`, then run the workflow; every browser
+that remembered the old code is asked for the new one.
+
+Only encrypted files are published (AES-256-GCM, key derived from the code with
+PBKDF2-SHA256, 600,000 iterations); the workflow stops if a file in clear is found. The code
+is not case-sensitive and extra spaces are ignored. Anyone with the code can read the data,
+so treat it like a course password and change it each semester.
+
 `build/` is ignored by git: it holds licensed raw prices (EODHD), which must never be
 published in clear. The site will serve them encrypted, readable only with the access code.
