@@ -1,0 +1,91 @@
+# Build the site from the private market-data repository, encrypt the data with the
+# access code and publish it on GitHub Pages.
+#
+# Secrets (Settings → Secrets and variables → Actions):
+#   MARKET_DATA_TOKEN  fine-grained token, Contents: read-only on cedricmasset98/market-data
+#   SITE_CODE          access code given to the students (changing it = re-run this workflow)
+
+name: Deploy site
+
+on:
+  push:
+    branches: [main]
+    paths: ["assets.yml", "site/**", "scripts/**", ".github/workflows/deploy.yml"]
+  schedule:
+    - cron: "17 4 * * 1"   # Mondays 04:17 UTC: picks up new data in market-data
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets
+        env:
+          MARKET_DATA_TOKEN: ${{ secrets.MARKET_DATA_TOKEN }}
+          SITE_CODE: ${{ secrets.SITE_CODE }}
+        run: |
+          [ -n "$MARKET_DATA_TOKEN" ] || { echo "::error::Secret MARKET_DATA_TOKEN is missing"; exit 1; }
+          [ -n "$SITE_CODE" ] || { echo "::error::Secret SITE_CODE is missing"; exit 1; }
+
+      - name: Check out market-data (prices only)
+        uses: actions/checkout@v4
+        with:
+          repository: cedricmasset98/market-data
+          token: ${{ secrets.MARKET_DATA_TOKEN }}
+          path: market-data
+          sparse-checkout: |
+            data/eodhd/INDX
+            data/eodhd/SW
+            data/eodhd/FOREX
+            data/eodhd/US
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install numpy pandas pyarrow PyYAML cryptography
+
+      - name: Build the data
+        env:
+          MARKET_DATA_DIR: market-data
+          GH_TOKEN: ${{ secrets.MARKET_DATA_TOKEN }}   # downloads of the eodhd-us release
+        run: python scripts/build_data.py
+
+      - name: Assemble and encrypt the site
+        env:
+          SITE_CODE: ${{ secrets.SITE_CODE }}
+        run: python scripts/build_site.py
+
+      - name: Make sure no data is published in clear
+        run: |
+          test -f build/site/crypto.json
+          if [ -e build/site/catalogue.json ] || ls build/site/data/*.json >/dev/null 2>&1; then
+            echo "::error::Clear data found in build/site"; exit 1
+          fi
+          echo "$(ls build/site/data/*.bin | wc -l) encrypted data files"
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
