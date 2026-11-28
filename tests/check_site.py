@@ -110,6 +110,26 @@ def main() -> int:
                 args.shots.mkdir(parents=True, exist_ok=True)
                 page.screenshot(path=str(args.shots / f"{name}.png"), full_page=True)
             print(f"  {name:<20} {'ok' if not (errors or empty) else 'PROBLEM'}  {summary[:110]}")
+        # phone width: same views, no error, nothing wider than the screen
+        phone = browser.new_page(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        phone.on("pageerror", lambda e: errors.append(str(e)))
+        if page.evaluate("sessionStorage.getItem('fts-key-v1')"):
+            phone.goto(f"http://127.0.0.1:{port}/")
+            key = page.evaluate("sessionStorage.getItem('fts-key-v1')")
+            phone.evaluate("k => sessionStorage.setItem('fts-key-v1', k)", key)
+        for name, qs in VIEWS:
+            errors.clear()
+            phone.goto(f"http://127.0.0.1:{port}/{qs}")
+            phone.wait_for_selector("#app:not([hidden])", timeout=15000)
+            phone.wait_for_timeout(1200)
+            width = phone.evaluate("document.documentElement.scrollWidth")
+            if errors:
+                problems.append(f"{name} (phone): errors {errors}")
+            if width > 392:
+                problems.append(f"{name} (phone): page {width}px wide on a 390px screen")
+            if args.shots:
+                phone.screenshot(path=str(args.shots / f"{name}-phone.png"), full_page=True)
+        print(f"  phone width          {'ok' if not any('(phone)' in p for p in problems) else 'PROBLEM'}")
         browser.close()
     srv.shutdown()
     if problems:

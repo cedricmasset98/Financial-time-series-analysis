@@ -183,6 +183,8 @@ table.data tbody th { font-weight: 400; }
   .share { grid-column: 1 / -1; flex-direction: row; gap: 16px; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .chart { height: 340px; }
+  .row label { width: 100%; }
+  .row select { flex: 1; min-width: 0; }
   .chart.tall { height: 520px; }
 }
 

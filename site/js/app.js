@@ -195,13 +195,16 @@ const pval = (p) => (!Number.isFinite(p) ? "—" : p < 1e-4 ? "< 0.0001" : p.toF
 const int = (n) => n.toLocaleString("en-GB");
 const shortName = (meta) => meta.id.toUpperCase();
 const seriesLabel = (s) => (s.meta.unit === "rate" ? "exchange rate" : s.key === "tr" ? "total return" : "price");
-// Formulas: M() for chart labels (Plotly renders $…$ with MathJax), H() for HTML text.
+// Formulas: M() for chart axis titles and annotations (Plotly renders $…$ with MathJax), H() for
+// HTML text. Never M() in a legend entry: Plotly sizes the legend after MathJax has drawn it and
+// then shifts the axes without redrawing the traces, which misplaces bars and lines. Legends use
+// Plotly's own markup instead (<i>, <sub>, <sup>).
 const M = (tex) => `$${tex}$`;
 const H = (tex) => `\\(${tex}\\)`;
 const texPct = (x, d = 2) => `${(x * 100).toFixed(d)}\\,\\%`;
-const texNum = (x, d = 3) => {
+const htmlNum = (x, d = 3) => {
   const [m, e] = x.toExponential(d - 1).split("e");
-  return Math.abs(x) >= 1e-2 || x === 0 ? x.toFixed(d) : `${m} \\times 10^{${Number(e)}}`;
+  return Math.abs(x) >= 1e-2 || x === 0 ? minus(x.toFixed(d)) : `${minus(m)}×10<sup>${minus(String(Number(e)))}</sup>`;
 };
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -225,6 +228,10 @@ const FONT = { family: "Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial
 const SERIF = "STIX Two Text, Iowan Old Style, Palatino, Georgia, serif";
 const CONFIG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] };
 
+// Phones: charts are rebuilt for a narrow column (panels stacked, no tool bar, fewer ticks).
+const NARROW = window.matchMedia("(max-width: 640px)");
+const narrow = () => NARROW.matches;
+
 function axis(extra = {}) {
   return { gridcolor: GRID, linecolor: AXIS, zeroline: false, ticks: "outside", tickcolor: AXIS, automargin: true, ...extra };
 }
@@ -234,17 +241,13 @@ function layout(title, extra = {}) {
   const out = {
     _caption: title,
     font: FONT, paper_bgcolor: "#fff", plot_bgcolor: "#fff",
-    margin: { l: 64, r: 20, t: 16, b: 56 },
+    margin: narrow() ? { l: 50, r: 8, t: 12, b: 48 } : { l: 64, r: 20, t: 16, b: 56 },
     hovermode: "x unified", hoverlabel: { bgcolor: "#fff", bordercolor: AXIS, font: { color: INK } },
-    legend: { orientation: "h", x: 0, y: -0.2, xanchor: "left", font: { color: INK2 } },
+    // legend above the plot, under the caption: it never meets an axis title or the tick labels
+    legend: { orientation: "h", x: 0, xanchor: "left", y: 1.02, yanchor: "bottom", font: { color: INK2, size: narrow() ? 11 : 12 } },
     xaxis: axis({ type: "date" }), yaxis: axis(),
     ...extra,
   };
-  // keep the legend clear of an x-axis title
-  if (out.showlegend !== false && out.xaxis?.title) {
-    out.legend = { ...out.legend, y: -0.3 };
-    out.margin = { ...out.margin, b: 104 };
-  }
   return out;
 }
 
@@ -260,8 +263,11 @@ function caption(id, html) {
 
 function plot(id, traces, lay) {
   caption(id, lay._caption);
-  delete lay._caption;
-  Plotly.react($(id), traces, lay, CONFIG);
+  // a few charts need more room on a phone: give Plotly the height itself, not only the container
+  $(id).style.height = lay._height ? `${lay._height}px` : "";
+  if (lay._height) lay.height = lay._height;
+  delete lay._caption; delete lay._height;
+  Plotly.react($(id), traces, lay, { ...CONFIG, displayModeBar: narrow() ? false : "hover" });
 }
 
 function clear(id, message) {
@@ -291,13 +297,13 @@ const TABS = {
       // trend re-estimated at each date with the data available then (no look-ahead)
       const e = S.expandingTrend(days, lp, Math.max(60, Math.round(2 * ppyOf(s))));
       fit = Array.from(e.fit); sd = Array.from(e.sd);
-      slopeTxt = M("\\widehat{\\ln P_t}\\ \\text{estimated with data up to } t");
+      slopeTxt = "Trend estimated with the data up to each date";
     } else {
       const { slope, intercept } = S.linreg(days, lp);
       fit = days.map((d) => intercept + slope * d);
       const one = S.std(lp.map((v, i) => v - fit[i]));
       sd = fit.map(() => one);
-      slopeTxt = M(`\\widehat{\\ln P_t} = a + b\\,t,\\quad 365.25\\,b = ${texPct(slope * 365.25, 2)}\\ \\text{per year}`);
+      slopeTxt = `Trend <i>a</i> + <i>b t</i>, slope ${pct(slope * 365.25, 2)} per year`;
     }
     const nan = (v) => (Number.isFinite(v) ? v : null);
     const band = (k, fill, name) => [
@@ -305,8 +311,8 @@ const TABS = {
       { x: s.t, y: fit.map((f, i) => nan(f - k * sd[i])), mode: "lines", line: { width: 0 }, fill: "tonexty", fillcolor: fill, name, hoverinfo: "skip" },
     ];
     plot("c-trend", [
-      ...band(2, "rgba(200,48,47,0.06)", M("\\pm 2\\hat\\sigma_\\varepsilon")), ...band(1, "rgba(200,48,47,0.12)", M("\\pm 1\\hat\\sigma_\\varepsilon")),
-      { x: s.t, y: lp, mode: "lines", line: { color: BLUE, width: 1.3 }, name: M("\\ln P_t"), hovertemplate: "ln P %{y:.3f}<extra></extra>" },
+      ...band(2, "rgba(200,48,47,0.06)", "±2 σ<sub>ε</sub>"), ...band(1, "rgba(200,48,47,0.12)", "±1 σ<sub>ε</sub>"),
+      { x: s.t, y: lp, mode: "lines", line: { color: BLUE, width: 1.3 }, name: "ln <i>P<sub>t</sub></i>", hovertemplate: "ln P %{y:.3f}<extra></extra>" },
       { x: s.t, y: fit.map(nan), mode: "lines", line: { color: MODEL, width: 2, dash: "dash" }, name: slopeTxt, hovertemplate: "trend %{y:.3f}<extra></extra>" },
     ], layout(`Log price and linear trend ${past ? "estimated on past data only" : "estimated on the whole period (look-ahead)"} — ${s.meta.name}`, { yaxis: axis({ title: { text: M("\\ln P_t") } }) }));
     const z = lp.map((v, i) => nan((v - fit[i]) / sd[i]));
@@ -355,7 +361,7 @@ const TABS = {
     plot("c-scatter", [
       { x, y, mode: "markers", type: n > 4000 ? "scattergl" : "scatter", marker: { color: BLUE, size: 5, opacity: 0.35 }, name: "Returns", hovertemplate: "r<sub>t−1</sub> %{x:.2%}<br>r<sub>t</sub> %{y:.2%}<extra></extra>" },
       { x: xr, y: xr.map((v) => intercept + slope * v), mode: "lines", line: { color: MODEL, width: 2 }, hoverinfo: "skip",
-        name: M(`\\text{OLS: }\\ \\hat r_t = ${texNum(intercept)} ${slope < 0 ? "-" : "+"} ${Math.abs(slope).toFixed(3)}\\, r_{t-1}`) },
+        name: `OLS: <i>r<sub>t</sub></i> = ${htmlNum(intercept)} ${slope < 0 ? "−" : "+"} ${Math.abs(slope).toFixed(3)} <i>r<sub>t−1</sub></i>` },
     ], layout("Return against the previous return", { hovermode: "closest", xaxis: axis({ tickformat: ".1%", title: { text: M("r_{t-1}") } }), yaxis: axis({ tickformat: ".1%", title: { text: M("r_t") } }) }));
     const band = 1.96 / Math.sqrt(n), ks = Array.from({ length: lags }, (_, i) => i + 1);
     const bars = (vals, xa, ya, name) => ({ x: ks, y: vals.slice(1), type: "bar", marker: { color: BLUE }, width: 0.5, xaxis: xa, yaxis: ya, name, hovertemplate: "lag %{x}: %{y:.3f}<extra></extra>" });
@@ -365,16 +371,19 @@ const TABS = {
     const robustTraces = [1, -1].map((sg, i) => ({
       x: ks, y: ks.map((k) => sg * 1.96 * robust.se[k]), mode: "lines", line: { color: INK2, width: 1.2, dash: "dash", shape: "hvh" },
       xaxis: "x", yaxis: "y", hoverinfo: "skip", legendgroup: "rob", showlegend: i === 0,
-      name: M("\\pm 1.96\\,\\mathrm{se}_k\\ \\text{(robust to heteroskedasticity)}"),
+      name: "±1.96 se<sub><i>k</i></sub> (robust to heteroskedasticity)",
     }));
-    const iidKey = { x: [null], y: [null], mode: "lines", line: { color: REF, width: 1, dash: "dot" }, name: M("\\pm 1.96/\\sqrt{n}\\ \\text{(iid)}"), hoverinfo: "skip" };
+    const iidKey = { x: [null], y: [null], mode: "lines", line: { color: REF, width: 1, dash: "dot" }, name: "±1.96/√<i>n</i> (iid)", hoverinfo: "skip" };
+    // two panels side by side on a screen, one above the other on a phone
     const twin = (title, a, b, la, lb, extra = []) => {
+      const nw = narrow(), dtick = nw || lags > 20 ? 5 : 1, lagTitle = { text: M("\\text{Lag } k") };
       const lay = layout(title, { showlegend: extra.length > 0, hovermode: "closest",
-        xaxis: axis({ type: "linear", domain: [0, 0.46], title: { text: M("\\text{Lag } k") }, dtick: lags > 20 ? 5 : 1 }),
-        xaxis2: axis({ type: "linear", domain: [0.54, 1], title: { text: M("\\text{Lag } k") }, dtick: lags > 20 ? 5 : 1, anchor: "y2" }),
-        yaxis: axis({ title: { text: la }, zeroline: true, zerolinecolor: AXIS }),
-        yaxis2: axis({ title: { text: lb }, anchor: "x2", zeroline: true, zerolinecolor: AXIS }),
+        xaxis: axis({ type: "linear", domain: nw ? [0, 1] : [0, 0.46], title: nw ? undefined : lagTitle, dtick, anchor: "y" }),
+        xaxis2: axis({ type: "linear", domain: nw ? [0, 1] : [0.54, 1], title: lagTitle, dtick, anchor: "y2" }),
+        yaxis: axis({ title: { text: la }, zeroline: true, zerolinecolor: AXIS, domain: nw ? [0.56, 1] : [0, 1], anchor: "x" }),
+        yaxis2: axis({ title: { text: lb }, anchor: "x2", zeroline: true, zerolinecolor: AXIS, domain: nw ? [0, 0.44] : [0, 1] }),
         shapes: [...bandShapes("x", "y"), ...bandShapes("x2", "y2")] });
+      if (nw) lay._height = 560;
       const tr = [{ ...bars(a, "x", "y", la), showlegend: false }, { ...bars(b, "x2", "y2", lb), showlegend: false }, ...extra];
       return [tr, lay];
     };
@@ -411,12 +420,15 @@ const TABS = {
     // under normality, the sampling error of skewness ≈ √(6/w) and of excess kurtosis ≈ √(24/w)
     const refLine = (y, xa, ya) => ({ type: "line", xref: `${xa} domain`, yref: ya, x0: 0, x1: 1, y0: y, y1: y, line: { color: REF, width: 1, dash: "dot" } });
     const sk = 1.96 * Math.sqrt(6 / w), ku = 1.96 * Math.sqrt(24 / w);
-    const ann = titles.map((text, i) => ({ text: `<b>${text}</b>`, showarrow: false, xref: `x${i ? i + 1 : ""} domain`, yref: `y${i ? i + 1 : ""} domain`, x: 0, y: 1.12, xanchor: "left", font: { family: SERIF, size: 14 } }));
+    const ann = titles.map((text, i) => ({ text: `<b>${text}</b>`, showarrow: false, xref: `x${i ? i + 1 : ""} domain`, yref: `y${i ? i + 1 : ""} domain`, x: 0, y: 1.03, yanchor: "bottom", xanchor: "left", font: { family: SERIF, size: narrow() ? 13 : 14 } }));
+    const nw = narrow();
     const lay = layout(`Rolling moments over ${w} ${UNIT[state.freq]} — ${s.meta.name}`, {
-      showlegend: false, grid: { rows: 2, columns: 2, pattern: "independent", ygap: 0.28, xgap: 0.12 }, annotations: ann,
+      showlegend: false, annotations: ann,
+      grid: nw ? { rows: 4, columns: 1, pattern: "independent", ygap: 0.2 } : { rows: 2, columns: 2, pattern: "independent", ygap: 0.28, xgap: 0.12 },
       shapes: [refLine(sk, "x3", "y3"), refLine(-sk, "x3", "y3"), refLine(ku, "x4", "y4"), refLine(-ku, "x4", "y4")],
-      margin: { l: 64, r: 20, t: 70, b: 48 },
+      margin: nw ? { l: 50, r: 8, t: 40, b: 36 } : { l: 64, r: 20, t: 70, b: 48 },
     });
+    if (nw) lay._height = 1040;
     ["", "2", "3", "4"].forEach((k, i) => {
       lay[`xaxis${k}`] = axis({ type: "date" });
       lay[`yaxis${k}`] = axis({ tickformat: i < 2 ? ".0%" : ".1f", zeroline: i !== 1, zerolinecolor: AXIS });
@@ -443,7 +455,7 @@ const TABS = {
     const ends = [q.theoretical[0], q.theoretical[n - 1]];
     plot("c-qq", [
       { x: idx.map((i) => q.theoretical[i]), y: idx.map((i) => q.sample[i]), mode: "markers", marker: { color: BLUE, size: 5, opacity: 0.6 }, name: "Sample quantiles", hovertemplate: `z %{x:.2f}<br>r %{y:${hfmt}}<extra></extra>` },
-      { x: ends, y: ends.map((z) => m + sd * z), mode: "lines", line: { color: MODEL, width: 2 }, name: M("\\bar r + s\\,z\\ \\text{(normal with the sample mean and s.d.)}"), hoverinfo: "skip" },
+      { x: ends, y: ends.map((z) => m + sd * z), mode: "lines", line: { color: MODEL, width: 2 }, name: "Normal with the sample mean and s.d.", hoverinfo: "skip" },
     ], layout(`Normal QQ plot of ${what}`, { hovermode: "closest", xaxis: axis({ title: { text: "Normal quantile" } }), yaxis: axis({ title: { text: unit }, tickformat: fmt }) }));
     const lf = S.lilliefors(r), jb = S.jarqueBera(r), ad = S.andersonDarling(r);
     const z = q.sample, grid = S.linspace(z[0], z[n - 1], 600);
@@ -451,9 +463,9 @@ const TABS = {
     let iAt = 0; while (iAt + 1 < n && z[iAt + 1] <= lf.at) iAt++;
     const e1 = (iAt + 1) / n, e0 = iAt / n, eAt = Math.abs(e1 - fAt) > Math.abs(e0 - fAt) ? e1 : e0;
     plot("c-ks", [
-      { x: idx.map((i) => z[i]), y: idx.map((i) => (i + 1) / n), mode: "lines", line: { color: BLUE, width: 2, shape: "hv" }, name: M("\\hat F_n(r)\\ \\text{(empirical)}") },
-      { x: grid, y: grid.map((g) => S.normCdf(g, m, sd)), mode: "lines", line: { color: MODEL, width: 2, dash: "dash" }, name: M("\\Phi\\big((r - \\bar r)/s\\big)") },
-      { x: [lf.at, lf.at], y: [eAt, fAt], mode: "lines", line: { color: INK, width: 3 }, name: M(`\\text{Largest gap } D = ${lf.stat.toFixed(4)}`), hoverinfo: "skip" },
+      { x: idx.map((i) => z[i]), y: idx.map((i) => (i + 1) / n), mode: "lines", line: { color: BLUE, width: 2, shape: "hv" }, name: "Empirical distribution function" },
+      { x: grid, y: grid.map((g) => S.normCdf(g, m, sd)), mode: "lines", line: { color: MODEL, width: 2, dash: "dash" }, name: "Normal distribution function" },
+      { x: [lf.at, lf.at], y: [eAt, fAt], mode: "lines", line: { color: INK, width: 3 }, name: `Largest gap <i>D</i> = ${lf.stat.toFixed(4)}`, hoverinfo: "skip" },
     ], layout(`Empirical and normal distribution functions (Lilliefors) of ${what}`, { hovermode: "closest", xaxis: axis({ tickformat: fmt, title: { text: unit } }), yaxis: axis({ title: { text: "Cumulative probability" } }) }));
     const row = (name, t) => [name, num(t.stat, 4), pval(t.p), t.p < 0.05 ? '<span class="reject">Reject normality</span>' : "Do not reject"];
     setHTML("t-norm", table(`Normality tests of ${what} — ${int(n)} observations`, ["Test", "Statistic", "p-value", "At 5 %"], [
@@ -702,6 +714,7 @@ function bind() {
   }
   $("about-link").addEventListener("click", () => set({ tab: "about" }));
   $("print-link").addEventListener("click", () => window.print());
+  NARROW.addEventListener?.("change", () => render());
   // charts take the width of a printed A4 / Letter page, then return to the screen size
   const sizeCharts = (printing) => {
     for (const el of document.querySelectorAll(".panel.active .chart")) {
