@@ -17,6 +17,8 @@
 #             SPOT = spot commodity price. Shown next to the name so comparisons stay honest.
 #   note      optional caveat shown under the chart
 #   start     optional first date to keep (to cut a stretch of bad or missing data)
+#   unit      optional: index (level in points), rate (exchange rate) or price; by default
+#             index for eodhd:INDX sources, rate for FX, price otherwise
 #   splits    optional {date: ratio} for the price series: EODHD "close" is not adjusted
 #             for splits (adjusted_close is), so earlier prices are divided by the ratio
 #
