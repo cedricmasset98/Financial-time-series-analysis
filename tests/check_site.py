@@ -42,6 +42,7 @@ VIEWS = [
     ("normality", "?asset=spi&tab=normality"),
     ("stats", "?asset=brk-b&tab=stats&from=2010-01-01&to=2020-12-31"),
     ("compare", "?asset=spi&tab=compare&cmp=spi,sp500-tr,vt,gold&ccy=CHF"),
+    ("compare-mixed-ccy", "?asset=spi&tab=compare&cmp=spi,sp500-tr,dax"),
     ("rolling", "?asset=spi&tab=rolling&horizon=5"),
     ("corr", "?asset=spi&tab=corr&freq=W&cor=spi,smi-tr,sp500-tr,dax,vt,gold"),
     ("eem-price-split", "?asset=eem&tab=price&series=price"),

@@ -157,6 +157,9 @@ table.data th:last-child, table.data td:last-child { padding-right: 0; }
 table.data thead th { font-weight: 600; }
 table.data tbody th { font-weight: 400; }
 .reject { font-weight: 600; }
+.alert { font: 15px/1.5 var(--serif); color: var(--ink); max-width: 780px; margin: 0 0 16px; padding: 8px 14px;
+  border-left: 3px solid #e07b00; background: #fff7ec; }
+.alert button { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
 table.data th.l, table.data td.l { text-align: left; }
 
 /* ---------------------------------------------------------------- asset pickers */
