@@ -2,7 +2,8 @@
 // All calculations run in the browser (js/stats.js); charts use Plotly (vendor/).
 
 import * as S from "./stats.js";
-import { init, unlock, unlockFromStorage, forget, loadCatalogue, loadAsset } from "./data.js";
+import { init, unlock, unlockFromStorage, forget, loadCatalogue, loadAsset, normalise } from "./data.js";
+import { runBruteForce } from "./bruteforce.js";
 
 const DAY = 86400000;
 const PPY = { D: 252, W: 52, M: 12, Y: 1 };
@@ -889,6 +890,14 @@ function askCode() {
     $("login").addEventListener("submit", async (e) => {
       e.preventDefault();
       const btn = $("login").querySelector("button"), msg = $("login-msg");
+      // hidden way in: "bruteforce.exe" opens a fake desktop where the code is entered as a game
+      if (normalise($("code").value) === "bruteforce.exe") {
+        $("code").value = ""; msg.textContent = ""; $("login").hidden = true;
+        const ok = await runBruteForce($("hack"), (code) => unlock(code, $("remember").checked));
+        if (ok) { $("loading").hidden = false; resolve(); }
+        else { $("login").hidden = false; $("code").focus(); }
+        return;
+      }
       btn.disabled = true; msg.className = "login-msg"; msg.textContent = "Checking…";
       const ok = await unlock($("code").value, $("remember").checked).catch(() => false);
       btn.disabled = false;
