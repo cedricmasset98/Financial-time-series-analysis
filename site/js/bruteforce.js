@@ -7,6 +7,9 @@
 
 const SYMBOLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ-_";   // "_" stands for a space
 const ROW = 27, ROWS_SHOWN = 7, MAX_COLS = 40, TOLERANCE = 0.32;
+// each new column scrolls 10 % faster than the previous one, up to 7 symbols a second
+const BASE_SPEED = 3, SPEEDUP = 1.1, MAX_SPEED = 7;
+const speedOf = (k) => Math.min(MAX_SPEED, BASE_SPEED * SPEEDUP ** k);
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -77,7 +80,7 @@ export function runBruteForce(root, tryCode) {
       stopGame();
       layer.innerHTML = `
         <div class="hk-bf">
-          <div class="hk-head"><span>BruteForce.exe · market-data.bin</span><span class="hk-count">0 characters</span></div>
+          <div class="hk-head"><span>BruteForce.exe · market-data.bin</span><span><span class="hk-speed">speed ×1.0</span> · <span class="hk-count">0 characters</span></span></div>
           <div class="hk-cols"></div>
           <p class="hk-status">Tap, or press space, when your letter is between the lines. “_” is a space.</p>
           <div class="hk-btns">
@@ -103,7 +106,9 @@ export function runBruteForce(root, tryCode) {
       frame.className = "hk-frame";
       d.appendChild(frame);
       game.el.querySelector(".hk-cols").appendChild(d);
-      game.cols.push({ d, spans, frame, ph: Math.random() * SYMBOLS.length, sp: 3 + Math.random() * 0.8, locked: null });
+      const sp = speedOf(game.cols.length);
+      game.cols.push({ d, spans, frame, ph: Math.random() * SYMBOLS.length, sp, locked: null });
+      game.el.querySelector(".hk-speed").textContent = `speed ×${(sp / BASE_SPEED).toFixed(1)}`;
     }
 
     const active = () => game.cols[game.cols.length - 1];
@@ -138,6 +143,7 @@ export function runBruteForce(root, tryCode) {
       const last = game.cols.pop();       // the moving column
       last.d.remove();
       active().locked = null;             // the last locked one moves again
+      game.el.querySelector(".hk-speed").textContent = `speed ×${(active().sp / BASE_SPEED).toFixed(1)}`;
       count();
     }
 
