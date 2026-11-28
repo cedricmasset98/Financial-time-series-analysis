@@ -12,10 +12,29 @@ const WIN_DEFAULT = { D: 252, W: 52, M: 36, Y: 10 };
 const CORR_WIN_DEFAULT = { D: 126, W: 52, M: 36, Y: 10 };
 const MAX_PICK = 8;
 
-// Categorical palette (fixed order) and chart ink, from the site's dataviz reference.
+// Colour rule of the site: blue = observed, red / orange = fitted models, grey = references.
+// Multi-asset charts use the categorical palette (fixed order, colour follows the asset).
 const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
-const BLUE = SERIES[0], RED = "#ec4647", GREY = "#9a9a9a";
-const INK = "#191919", INK2 = "#666666", GRID = "#e7e7e7", AXIS = "#c2c2c2";
+const BLUE = "#257de0", BLUE_DARK = "#1757ac", MODEL = "#c8302f", MODEL2 = "#e07b00", REF = "#8a8a8a", GREY = "#9a9a9a";
+const INK = "#191919", INK2 = "#5e5e5e", GRID = "#e7e7e7", AXIS = "#c2c2c2";
+
+// The analyses, grouped in numbered sections like an article.
+const SECTIONS = [
+  { name: "Prices", tabs: [["price", "Price and drawdown"], ["trend", "Log-price trend"]] },
+  { name: "Distribution", tabs: [["returns", "Returns"], ["normality", "Normality"], ["stats", "Statistics"]] },
+  { name: "Time dependence", tabs: [["acf", "Autocorrelation"], ["moments", "Rolling moments"], ["corr", "Correlation"]] },
+  { name: "Long horizon", tabs: [["compare", "Cumulative return"], ["rolling", "Rolling return"]] },
+];
+const ORDER = SECTIONS.flatMap((sec, i) => sec.tabs.map(([id, label], j) => ({ id, label, sec: i, num: `${i + 1}.${j + 1}` })));
+const TAB = Object.fromEntries(ORDER.map((t) => [t.id, t]));
+const FIG_NUM = {}, TAB_NUM = { "t-about": "A.1" };   // figure / table numbers, filled at start
+const PRESETS = [
+  ["Full", () => ["", ""]],
+  ["Last 5 years", (end) => [iso(Date.parse(end) - 5 * 365.25 * DAY), ""]],
+  ["Dot-com 2000–03", () => ["2000-01-01", "2003-12-31"]],
+  ["Crisis 2007–09", () => ["2007-06-01", "2009-12-31"]],
+  ["Covid 2020", () => ["2019-10-01", "2021-06-30"]],
+];
 
 const $ = (id) => document.getElementById(id);
 let cat;                       // catalogue
@@ -137,8 +156,10 @@ function align(list) {
 
 const fmtDate = (ms) => new Date(ms).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
-const pct = (x, d = 2) => (Number.isFinite(x) ? `${(x * 100).toFixed(d)} %` : "—");
-const num = (x, d = 4) => (Number.isFinite(x) ? x.toFixed(d) : "—");
+const fmtMonth = (ms) => new Date(ms).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
+const minus = (t) => t.replace(/^-/, "−");   // typographic minus sign
+const pct = (x, d = 2) => (Number.isFinite(x) ? `${minus((x * 100).toFixed(d))} %` : "—");
+const num = (x, d = 4) => (Number.isFinite(x) ? minus(x.toFixed(d)) : "—");
 const pval = (p) => (!Number.isFinite(p) ? "—" : p < 1e-4 ? "< 0.0001" : p.toFixed(4));
 const int = (n) => n.toLocaleString("en-GB");
 const shortName = (meta) => meta.id.toUpperCase();
@@ -157,31 +178,32 @@ const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 function setHTML(id, html) {
   const el = $(id), MJ = window.MathJax;
   if (MJ?.typesetClear) MJ.typesetClear([el]);
-  el.innerHTML = html;
+  el.innerHTML = html.replace("%NUM%", TAB_NUM[id] ?? "");
   if (MJ?.typesetPromise) MJ.typesetPromise([el]).catch((e) => console.error(e));
 }
 
 function table(caption, head, rows) {
   const th = head.map((h) => `<th scope="col">${h}</th>`).join("");
   const body = rows.map((r) => `<tr>${r.map((c, i) => (i ? `<td>${c}</td>` : `<th scope="row">${c}</th>`)).join("")}</tr>`).join("");
-  return `<table class="data"><caption>${caption}</caption><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>`;
+  return `<table class="data"><caption><b>Table %NUM%</b> — ${caption}</caption><thead><tr>${th}</tr></thead><tbody>${body}</tbody></table>`;
 }
 
 // ===================================================================== charts
 
-const FONT = { family: getComputedStyle(document.body).fontFamily, size: 13, color: INK };
-const SERIF = "Iowan Old Style, Palatino Linotype, Palatino, Charter, Georgia, serif";
+const FONT = { family: "Inter, system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif", size: 12.5, color: INK };
+const SERIF = "STIX Two Text, Iowan Old Style, Palatino, Georgia, serif";
 const CONFIG = { responsive: true, displaylogo: false, modeBarButtonsToRemove: ["lasso2d", "select2d", "autoScale2d"] };
 
 function axis(extra = {}) {
   return { gridcolor: GRID, linecolor: AXIS, zeroline: false, ticks: "outside", tickcolor: AXIS, automargin: true, ...extra };
 }
 
+// The title becomes the HTML caption of the figure ("Figure 2.1 — …"), not a Plotly title.
 function layout(title, extra = {}) {
   const out = {
-    title: { text: title, x: 0, xanchor: "left", font: { family: SERIF, size: 16, color: INK } },
+    _caption: title,
     font: FONT, paper_bgcolor: "#fff", plot_bgcolor: "#fff",
-    margin: { l: 64, r: 20, t: 48, b: 56 },
+    margin: { l: 64, r: 20, t: 16, b: 56 },
     hovermode: "x unified", hoverlabel: { bgcolor: "#fff", bordercolor: AXIS, font: { color: INK } },
     legend: { orientation: "h", x: 0, y: -0.2, xanchor: "left", font: { color: INK2 } },
     xaxis: axis({ type: "date" }), yaxis: axis(),
@@ -200,11 +222,19 @@ const hline = (y, color = AXIS, dash = "solid", xref = "paper", yref = "y") =>
 const vline = (x, color = AXIS, dash = "dash") =>
   ({ type: "line", xref: "x", yref: "paper", x0: x, x1: x, y0: 0, y1: 1, line: { color, width: 1.5, dash } });
 
+function caption(id, html) {
+  const cap = $(`cap-${id}`);
+  if (cap) setHTML(cap.id, `<b>Figure ${FIG_NUM[id] ?? ""}</b>${html ? ` — ${html}` : ""}`);
+}
+
 function plot(id, traces, lay) {
+  caption(id, lay._caption);
+  delete lay._caption;
   Plotly.react($(id), traces, lay, CONFIG);
 }
 
 function clear(id, message) {
+  caption(id, "");
   Plotly.purge($(id));
   $(id).innerHTML = message ? `<p class="note">${message}</p>` : "";
 }
@@ -218,7 +248,7 @@ const TABS = {
       layout(`${s.meta.name} — ${seriesLabel(s)}, ${s.ccy}`, { showlegend: false, yaxis: axis({ type: state.log ? "log" : "linear", title: { text: s.ccy } }) }));
     const dd = S.drawdown(s.v);
     let iMin = 0; for (let i = 1; i < dd.length; i++) if (dd[i] < dd[iMin]) iMin = i;
-    plot("c-dd", [{ x: s.t, y: Array.from(dd), type: "scatter", mode: "lines", fill: "tozeroy", line: { color: RED, width: 1 }, fillcolor: "rgba(236,70,71,0.18)", name: "Drawdown", hovertemplate: "%{y:.1%}<extra></extra>" }],
+    plot("c-dd", [{ x: s.t, y: Array.from(dd), type: "scatter", mode: "lines", fill: "tozeroy", line: { color: BLUE, width: 1 }, fillcolor: "rgba(37,125,224,0.2)", name: "Drawdown", hovertemplate: "%{y:.1%}<extra></extra>" }],
       layout(`Drawdown — maximum ${pct(dd[iMin], 1)} (${fmtDate(s.t[iMin])})`, { showlegend: false, yaxis: axis({ tickformat: ".0%", range: [Math.min(dd[iMin] * 1.05, -0.01), 0] }) }));
   },
 
@@ -231,13 +261,13 @@ const TABS = {
       { x: s.t, y: fit.map((f) => f - k * sd), mode: "lines", line: { width: 0 }, fill: "tonexty", fillcolor: fill, name, hoverinfo: "skip" },
     ];
     plot("c-trend", [
-      ...band(2, "rgba(37,125,224,0.07)", M("\\pm 2\\hat\\sigma_\\varepsilon")), ...band(1, "rgba(37,125,224,0.15)", M("\\pm 1\\hat\\sigma_\\varepsilon")),
-      { x: s.t, y: lp, mode: "lines", line: { color: INK, width: 1.3 }, name: M("\\ln P_t"), hovertemplate: "ln P %{y:.3f}<extra></extra>" },
-      { x: s.t, y: fit, mode: "lines", line: { color: RED, width: 2, dash: "dash" }, name: M(`\\widehat{\\ln P_t} = a + b\\,t,\\quad 365.25\\,b = ${texPct(slope * 365.25, 2)}\\ \\text{per year}`), hovertemplate: "trend %{y:.3f}<extra></extra>" },
+      ...band(2, "rgba(200,48,47,0.06)", M("\\pm 2\\hat\\sigma_\\varepsilon")), ...band(1, "rgba(200,48,47,0.12)", M("\\pm 1\\hat\\sigma_\\varepsilon")),
+      { x: s.t, y: lp, mode: "lines", line: { color: BLUE, width: 1.3 }, name: M("\\ln P_t"), hovertemplate: "ln P %{y:.3f}<extra></extra>" },
+      { x: s.t, y: fit, mode: "lines", line: { color: MODEL, width: 2, dash: "dash" }, name: M(`\\widehat{\\ln P_t} = a + b\\,t,\\quad 365.25\\,b = ${texPct(slope * 365.25, 2)}\\ \\text{per year}`), hovertemplate: "trend %{y:.3f}<extra></extra>" },
     ], layout(`Log price and linear trend — ${s.meta.name}`, { yaxis: axis({ title: { text: M("\\ln P_t") } }) }));
     const z = res.map((r) => r / sd);
-    plot("c-z", [{ x: s.t, y: z, mode: "lines", line: { color: INK, width: 1.2 }, name: "z", hovertemplate: "%{y:.2f}σ<extra></extra>" }],
-      layout(M("\\text{Distance from the trend in standard deviations:}\\ \\ z_t = \\big(\\ln P_t - \\widehat{\\ln P_t}\\big)/\\hat\\sigma_\\varepsilon"), {
+    plot("c-z", [{ x: s.t, y: z, mode: "lines", line: { color: BLUE, width: 1.2 }, name: "z", hovertemplate: "%{y:.2f}σ<extra></extra>" }],
+      layout(`Distance from the trend in standard deviations, ${H("z_t = \\big(\\ln P_t - \\widehat{\\ln P_t}\\big)/\\hat\\sigma_\\varepsilon")}`, {
         showlegend: false, yaxis: axis({ title: { text: M("z_t") }, zeroline: true, zerolinecolor: AXIS }),
         shapes: [hline(1, AXIS, "dash"), hline(-1, AXIS, "dash"), hline(2, AXIS, "dot"), hline(-2, AXIS, "dot")],
       }));
@@ -248,7 +278,7 @@ const TABS = {
     plot("c-ret", [{ x: s.rt, y: Array.from(r), mode: "lines", line: { color: BLUE, width: 1 }, name: "Return", hovertemplate: "%{y:.2%}<extra></extra>" }],
       layout(`${unit[0].toUpperCase() + unit.slice(1)} ${state.ret} returns — ${s.meta.name}`, {
         showlegend: false, yaxis: axis({ tickformat: ".1%" }),
-        shapes: [hline(2 * sd, RED, "dash"), hline(-2 * sd, RED, "dash")],
+        shapes: [hline(2 * sd, REF, "dash"), hline(-2 * sd, REF, "dash")],
         annotations: [{ xref: "paper", x: 1, y: 2 * sd, text: M("+2s"), showarrow: false, xanchor: "right", yanchor: "bottom", font: { color: INK2, size: 12 } },
           { xref: "paper", x: 1, y: -2 * sd, text: M("-2s"), showarrow: false, xanchor: "right", yanchor: "top", font: { color: INK2, size: 12 } }],
       }));
@@ -258,11 +288,11 @@ const TABS = {
     const nb = Math.max(20, Math.min(200, Math.ceil(2 * Math.sqrt(x.length))));
     const line = (y, name, color, dash) => ({ x: grid, y, mode: "lines", name, line: { color, width: 2, dash }, hovertemplate: "%{y:.4f}" });
     plot("c-hist", [
-      { x: Array.from(x), type: "histogram", histnorm: "probability density", nbinsx: nb, marker: { color: "rgba(154,154,154,0.45)", line: { width: 0 } }, name: "Observed", hovertemplate: "%{y:.4f}" },
-      line(grid.map((g) => S.normPdf(g, m, sx)), "Normal", SERIES[0]),
-      line(grid.map((g) => S.studentPdf(g, tf.df, tf.loc, tf.scale)), "Student-t (MLE)", SERIES[1], "dash"),
-      line(grid.map((g) => S.studentPdf(g, tx.df, tx.loc, tx.scale)), "Student-t (fixed mean and s.d.)", SERIES[2], "dot"),
-      line(S.kde(x, grid), "Kernel density", SERIES[3]),
+      { x: Array.from(x), type: "histogram", histnorm: "probability density", nbinsx: nb, marker: { color: "rgba(37,125,224,0.3)", line: { width: 0 } }, name: "Observed", hovertemplate: "%{y:.4f}" },
+      line(S.kde(x, grid), "Kernel density", BLUE_DARK),
+      line(grid.map((g) => S.normPdf(g, m, sx)), "Normal", MODEL),
+      line(grid.map((g) => S.studentPdf(g, tf.df, tf.loc, tf.scale)), "Student-t (MLE)", MODEL2, "dash"),
+      line(grid.map((g) => S.studentPdf(g, tx.df, tx.loc, tx.scale)), "Student-t (fixed mean and s.d.)", "#9a5b00", "dot"),
     ], layout("Distribution of returns (%)", { hovermode: "closest", bargap: 0.02, xaxis: axis({ title: { text: "Return (%)" } }), yaxis: axis({ title: { text: "Density" } }) }));
     setHTML("t-fit", table("Fitted distributions (returns in %)",
       ["Distribution", `Degrees of freedom ${H("\\nu")}`, `Location ${H("m")}`, `Scale ${H("c")}`, `Standard deviation ${H("s")}`, `Log-likelihood ${H("\\ell")}`], [
@@ -280,12 +310,12 @@ const TABS = {
     const xr = [S.min(x), S.max(x)];
     plot("c-scatter", [
       { x, y, mode: "markers", type: n > 4000 ? "scattergl" : "scatter", marker: { color: BLUE, size: 5, opacity: 0.35 }, name: "Returns", hovertemplate: "r<sub>t−1</sub> %{x:.2%}<br>r<sub>t</sub> %{y:.2%}<extra></extra>" },
-      { x: xr, y: xr.map((v) => intercept + slope * v), mode: "lines", line: { color: RED, width: 2 }, hoverinfo: "skip",
+      { x: xr, y: xr.map((v) => intercept + slope * v), mode: "lines", line: { color: MODEL, width: 2 }, hoverinfo: "skip",
         name: M(`\\text{OLS: }\\ \\hat r_t = ${texNum(intercept)} ${slope < 0 ? "-" : "+"} ${Math.abs(slope).toFixed(3)}\\, r_{t-1}`) },
     ], layout("Return against the previous return", { hovermode: "closest", xaxis: axis({ tickformat: ".1%", title: { text: M("r_{t-1}") } }), yaxis: axis({ tickformat: ".1%", title: { text: M("r_t") } }) }));
     const band = 1.96 / Math.sqrt(n), ks = Array.from({ length: lags }, (_, i) => i + 1);
     const bars = (vals, xa, ya, name) => ({ x: ks, y: vals.slice(1), type: "bar", marker: { color: BLUE }, width: 0.5, xaxis: xa, yaxis: ya, name, hovertemplate: "lag %{x}: %{y:.3f}<extra></extra>" });
-    const bandShapes = (xa, ya) => [band, -band].map((b) => ({ type: "line", xref: `${xa} domain`, yref: ya, x0: 0, x1: 1, y0: b, y1: b, line: { color: RED, width: 1, dash: "dash" } }));
+    const bandShapes = (xa, ya) => [band, -band].map((b) => ({ type: "line", xref: `${xa} domain`, yref: ya, x0: 0, x1: 1, y0: b, y1: b, line: { color: REF, width: 1, dash: "dash" } }));
     const twin = (title, a, b, la, lb) => {
       const lay = layout(title, { showlegend: false, hovermode: "closest",
         xaxis: axis({ type: "linear", domain: [0, 0.46], title: { text: M("\\text{Lag } k") }, dtick: lags > 20 ? 5 : 1 }),
@@ -312,7 +342,7 @@ const TABS = {
     if (s.r.length <= w) return clear("c-mom", `Not enough observations for a window of ${w} ${UNIT[state.freq]}: choose a shorter window or a longer period.`);
     const m = S.rollingMoments(s.r, w), ppy = PPY[state.freq], x = s.rt.slice(w - 1);
     const tail = (a, f = (v) => v) => Array.from(a.subarray(w - 1), f);
-    const tr = (y, xa, ya, fmt) => ({ x, y, xaxis: xa, yaxis: ya, mode: "lines", line: { color: INK, width: 1.3 }, hovertemplate: `%{y:${fmt}}<extra></extra>` });
+    const tr = (y, xa, ya, fmt) => ({ x, y, xaxis: xa, yaxis: ya, mode: "lines", line: { color: BLUE, width: 1.3 }, hovertemplate: `%{y:${fmt}}<extra></extra>` });
     const titles = ["Mean (annualised)", "Volatility (annualised)", "Skewness", "Excess kurtosis"];
     const ann = titles.map((text, i) => ({ text: `<b>${text}</b>`, showarrow: false, xref: `x${i ? i + 1 : ""} domain`, yref: `y${i ? i + 1 : ""} domain`, x: 0, y: 1.12, xanchor: "left", font: { family: SERIF, size: 14 } }));
     const lay = layout(`Rolling moments over ${w} ${UNIT[state.freq]} — ${s.meta.name}`, {
@@ -337,7 +367,7 @@ const TABS = {
     const ends = [q.theoretical[0], q.theoretical[n - 1]];
     plot("c-qq", [
       { x: idx.map((i) => q.theoretical[i]), y: idx.map((i) => q.sample[i]), mode: "markers", marker: { color: BLUE, size: 5, opacity: 0.6 }, name: "Sample quantiles", hovertemplate: "z %{x:.2f}<br>r %{y:.2%}<extra></extra>" },
-      { x: ends, y: ends.map((z) => m + sd * z), mode: "lines", line: { color: RED, width: 2 }, name: M("\\bar r + s\\,z\\ \\text{(normal with the sample mean and s.d.)}"), hoverinfo: "skip" },
+      { x: ends, y: ends.map((z) => m + sd * z), mode: "lines", line: { color: MODEL, width: 2 }, name: M("\\bar r + s\\,z\\ \\text{(normal with the sample mean and s.d.)}"), hoverinfo: "skip" },
     ], layout("Normal QQ plot", { hovermode: "closest", xaxis: axis({ title: { text: "Normal quantile" } }), yaxis: axis({ title: { text: "Return" }, tickformat: ".1%" }) }));
     const lf = S.lilliefors(r), jb = S.jarqueBera(r), ad = S.andersonDarling(r);
     const z = q.sample, grid = S.linspace(z[0], z[n - 1], 600);
@@ -346,7 +376,7 @@ const TABS = {
     const e1 = (iAt + 1) / n, e0 = iAt / n, eAt = Math.abs(e1 - fAt) > Math.abs(e0 - fAt) ? e1 : e0;
     plot("c-ks", [
       { x: idx.map((i) => z[i]), y: idx.map((i) => (i + 1) / n), mode: "lines", line: { color: BLUE, width: 2, shape: "hv" }, name: M("\\hat F_n(r)\\ \\text{(empirical)}") },
-      { x: grid, y: grid.map((g) => S.normCdf(g, m, sd)), mode: "lines", line: { color: RED, width: 2, dash: "dash" }, name: M("\\Phi\\big((r - \\bar r)/s\\big)") },
+      { x: grid, y: grid.map((g) => S.normCdf(g, m, sd)), mode: "lines", line: { color: MODEL, width: 2, dash: "dash" }, name: M("\\Phi\\big((r - \\bar r)/s\\big)") },
       { x: [lf.at, lf.at], y: [eAt, fAt], mode: "lines", line: { color: INK, width: 3 }, name: M(`\\text{Largest gap } D = ${lf.stat.toFixed(4)}`), hoverinfo: "skip" },
     ], layout("Empirical and normal distribution functions (Lilliefors)", { hovermode: "closest", xaxis: axis({ tickformat: ".1%", title: { text: "Return" } }), yaxis: axis({ title: { text: "Cumulative probability" } }) }));
     const row = (name, t) => [name, num(t.stat, 4), pval(t.p), t.p < 0.05 ? '<span class="reject">Reject normality</span>' : "Do not reject"];
@@ -409,7 +439,7 @@ const TABS = {
     plot("c-roll", [{ x, y: Array.from(rr), mode: "lines", line: { color: BLUE, width: 1.5 }, name: `${h}-year return`, hovertemplate: "%{y:.1%}<extra></extra>" }],
       layout(`${h}-year return ending at each date — ${s.meta.name}`, {
         showlegend: false, yaxis: axis({ tickformat: ".0%", zeroline: true, zerolinecolor: AXIS }),
-        shapes: [hline(mean, INK, "solid"), hline(med, SERIES[1], "dash")],
+        shapes: [hline(mean, INK2, "solid"), hline(med, REF, "dash")],
         annotations: [{ xref: "paper", x: 1, y: mean, text: `Mean ${pct(mean, 1)}`, showarrow: false, bgcolor: "rgba(255,255,255,0.85)", xanchor: "right", yanchor: mean >= med ? "bottom" : "top", font: { color: INK, size: 12 } },
           { xref: "paper", x: 0, y: med, text: `Median ${pct(med, 1)}`, showarrow: false, bgcolor: "rgba(255,255,255,0.85)", xanchor: "left", yanchor: mean >= med ? "top" : "bottom", font: { color: INK2, size: 12 } }],
       }));
@@ -417,7 +447,7 @@ const TABS = {
       layout(`Distribution of annualised ${h}-year returns`, {
         annotations: [{ x: 0, xref: "x", y: 1, yref: "paper", text: M(`P(R < 0) = ${texPct(pneg, 1)}`), showarrow: false, xanchor: "left", yanchor: "top", xshift: 6, bgcolor: "rgba(255,255,255,0.85)" }],
         showlegend: false, hovermode: "closest", bargap: 0.04, xaxis: axis({ title: { text: "Annualised return (%)" } }), yaxis: axis({ title: { text: "Density" } }),
-        shapes: [vline(0, RED)],
+        shapes: [vline(0, REF)],
       }));
   },
 
@@ -458,10 +488,10 @@ const TABS = {
     if (a.keys.length <= w) return clear("c-rc", `Not enough common observations for a window of ${w} ${UNIT[state.freq]}.`);
     const rc = S.rollingCorr(a.r[0], a.r[1], w), x = a.t.slice(w - 1), y = Array.from(rc.subarray(w - 1));
     const mc = S.mean(y), full = S.corr(a.r[0], a.r[1]);
-    plot("c-rc", [{ x, y, mode: "lines", line: { color: SERIES[6], width: 1.5 }, name: "Rolling correlation", hovertemplate: "%{y:.2f}<extra></extra>" }],
+    plot("c-rc", [{ x, y, mode: "lines", line: { color: BLUE, width: 1.5 }, name: "Rolling correlation", hovertemplate: "%{y:.2f}<extra></extra>" }],
       layout(`${shortName(pair[0].meta)} and ${shortName(pair[1].meta)} — correlation over ${w} ${UNIT[state.freq]} (whole period ${full.toFixed(2)})`, {
         showlegend: false, yaxis: axis({ range: [-1, 1], zeroline: true, zerolinecolor: AXIS }),
-        shapes: [hline(mc, RED, "dot")],
+        shapes: [hline(mc, REF, "dot")],
         annotations: [{ xref: "paper", x: 1, y: mc, text: `Mean ${mc.toFixed(2)}`, showarrow: false, xanchor: "right", yanchor: "bottom", font: { color: INK2, size: 12 } }],
       }));
   },
@@ -509,7 +539,7 @@ function fillAssets(filter = "") {
 function syncControls() {
   const meta = cat.byId[state.asset];
   $("asset").value = state.asset;
-  $("asset-meta").innerHTML = `<span class="badge">${meta.kind}</span><span class="badge">${meta.currency}</span> ${fmtDate(Date.parse(meta.start))} – ${fmtDate(Date.parse(meta.end))}` +
+  $("asset-meta").innerHTML = `${meta.kind} · ${meta.currency} · ${fmtMonth(Date.parse(meta.start))} – ${fmtMonth(Date.parse(meta.end))}` +
     (meta.note ? `<div class="asset-note">${esc(meta.note)}</div>` : "");
   for (const el of document.querySelectorAll('input[name="series"]')) {
     const ok = meta.series.includes(el.value);
@@ -526,9 +556,41 @@ function syncControls() {
   $("from").value = state.from; $("to").value = state.to;
   $("from").min = $("to").min = meta.start; $("from").max = $("to").max = meta.end;
   $("freq").value = state.freq; $("ret").value = state.ret;
-  $("logscale").checked = state.log; $("nlags").value = state.nlags; $("horizon").value = String(state.horizon);
-  for (const b of document.querySelectorAll(".tabs button")) b.setAttribute("aria-selected", String(b.dataset.tab === state.tab));
+  $("logscale").checked = $("cmp-log").checked = state.log;
+  $("nlags").value = state.nlags; $("horizon").value = String(state.horizon);
   for (const p of document.querySelectorAll(".panel")) p.classList.toggle("active", p.dataset.panel === state.tab);
+  syncNav();
+}
+
+// sections, sub-tabs, period presets and previous / next links
+function syncNav() {
+  const cur = TAB[state.tab], sec = cur ? cur.sec : -1;
+  $("summary").hidden = !cur;
+  $("sections").innerHTML = SECTIONS.map((x, i) =>
+    `<button type="button" data-sec="${i}" aria-current="${i === sec}"><span class="num">${i + 1}.</span>${x.name}</button>`).join("");
+  $("subtabs").hidden = !cur;
+  $("subtabs").innerHTML = cur ? ORDER.filter((t) => t.sec === sec).map((t) =>
+    `<button type="button" data-tab="${t.id}" aria-current="${t.id === state.tab}">${t.num} ${t.label}</button>`).join("") : "";
+  const end = cat.byId[state.asset].end;
+  $("presets").innerHTML = PRESETS.map(([label, f], i) => {
+    const [a, b] = f(end);
+    return `<button type="button" data-preset="${i}" aria-pressed="${a === state.from && b === state.to}">${label}</button>`;
+  }).join("");
+  const i = ORDER.findIndex((t) => t.id === state.tab), prev = ORDER[i - 1], next = ORDER[i + 1];
+  const link = (t, dir) => (t ? `<button type="button" data-tab="${t.id}">${dir < 0 ? "← " : ""}${t.num} ${t.label}${dir > 0 ? " →" : ""}</button>` : "<span></span>");
+  $("pager").innerHTML = i < 0 ? link(ORDER[ORDER.length - 1], -1) : link(prev, -1) + link(next, 1);
+}
+
+// numbers of figures and tables, section by section, in the order of the page
+function numberFigures() {
+  SECTIONS.forEach((sec, i) => {
+    let f = 0, t = 0;
+    for (const [id] of sec.tabs) {
+      const panel = document.querySelector(`.panel[data-panel="${id}"]`);
+      for (const c of panel.querySelectorAll(".chart")) FIG_NUM[c.id] = `${i + 1}.${++f}`;
+      for (const w of panel.querySelectorAll(".table-wrap")) TAB_NUM[w.id] = `${i + 1}.${++t}`;
+    }
+  });
 }
 
 function bind() {
@@ -538,34 +600,77 @@ function bind() {
   for (const el of document.querySelectorAll('input[name="ccy"]')) el.addEventListener("change", () => set({ ccy: el.value }));
   $("from").addEventListener("change", (e) => set({ from: e.target.value }));
   $("to").addEventListener("change", (e) => set({ to: e.target.value }));
-  $("full").addEventListener("click", () => set({ from: "", to: "" }));
+  $("presets").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-preset]");
+    if (!b) return;
+    const [from, to] = PRESETS[Number(b.dataset.preset)][1](cat.byId[state.asset].end);
+    set({ from, to });
+  });
+  $("sections").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-sec]");
+    if (b) set({ tab: SECTIONS[Number(b.dataset.sec)].tabs[0][0] });
+  });
+  for (const nav of ["subtabs", "pager"]) {
+    $(nav).addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-tab]");
+      if (b) { set({ tab: b.dataset.tab }); if (nav === "pager") window.scrollTo({ top: 0 }); }
+    });
+  }
+  $("about-link").addEventListener("click", () => set({ tab: "about" }));
+  $("print-link").addEventListener("click", () => window.print());
+  // charts take the width of a printed A4 / Letter page, then return to the screen size
+  const sizeCharts = (printing) => {
+    for (const el of document.querySelectorAll(".panel.active .chart")) {
+      if (el.querySelector(".main-svg")) Plotly.relayout(el, printing ? { width: 680 } : { width: null, autosize: true });
+    }
+  };
+  window.addEventListener("beforeprint", () => sizeCharts(true));
+  window.addEventListener("afterprint", () => sizeCharts(false));
   $("freq").addEventListener("change", (e) => set({ freq: e.target.value, mwin: 0, cw: 0 }));
   $("ret").addEventListener("change", (e) => set({ ret: e.target.value }));
   $("logscale").addEventListener("change", (e) => set({ log: e.target.checked }));
+  $("cmp-log").addEventListener("change", (e) => set({ log: e.target.checked }));
   $("nlags").addEventListener("change", (e) => set({ nlags: Math.max(5, Math.min(60, Number(e.target.value) || 20)) }));
   $("mwin").addEventListener("change", (e) => set({ mwin: Math.max(5, Number(e.target.value) || 0) }));
   $("horizon").addEventListener("change", (e) => set({ horizon: Number(e.target.value) }));
   $("ca").addEventListener("change", (e) => set({ ca: e.target.value }));
   $("cb").addEventListener("change", (e) => set({ cb: e.target.value }));
   $("cw").addEventListener("change", (e) => set({ cw: Math.max(5, Number(e.target.value) || 0) }));
-  for (const b of document.querySelectorAll(".tabs button")) b.addEventListener("click", () => set({ tab: b.dataset.tab }));
   $("copy-link").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText(location.href); $("copy-link").textContent = "Link copied"; }
     catch { $("copy-link").textContent = location.href; }
     setTimeout(() => ($("copy-link").textContent = "Copy a link to this view"), 2500);
   });
-  // the log-scale box sits in the Price panel but also drives the comparison chart
-  const cmpLog = document.createElement("label");
-  cmpLog.className = "inline";
-  cmpLog.innerHTML = '<input type="checkbox"> Logarithmic scale';
-  $("c-cmp").before(cmpLog);
-  const box = cmpLog.querySelector("input");
-  box.addEventListener("change", () => set({ log: box.checked }));
-  new MutationObserver(() => (box.checked = state.log)).observe($("logscale"), { attributes: true });
-  box.checked = state.log;
 }
 
 // ===================================================================== render
+
+// Header of the main column: the series shown and four key figures, as an article's abstract.
+function summary(s) {
+  const n = s.r.length;
+  const line = `<p class="line"><b>${esc(s.meta.name)}</b> · ${seriesLabel(s)} · ${s.ccy} · ${FREQ[state.freq]} ${state.ret} returns` +
+    (s.t.length ? ` · ${fmtDate(s.t[0])} – ${fmtDate(s.t[s.t.length - 1])} · ${int(n)} returns` : "") +
+    (s.warn ? ` <span class="asset-note">${esc(s.warn)}</span>` : "") + "</p>";
+  if (n < 10) { $("summary").innerHTML = line; return; }
+  const years = (s.t[s.t.length - 1] - s.t[0]) / (365.25 * DAY);
+  const dd = S.drawdown(s.v); let iDD = 0; for (let i = 1; i < dd.length; i++) if (dd[i] < dd[iDD]) iDD = i;
+  const kpi = (k, v, u = "") => `<div class="kpi"><div class="k">${k}</div><div class="v">${v}${u ? ` <span class="u">${u}</span>` : ""}</div></div>`;
+  $("summary").innerHTML = line + `<div class="kpis">${[
+    kpi("Geometric return", pct((s.v[s.v.length - 1] / s.v[0]) ** (1 / years) - 1, 2), "p.a."),
+    kpi("Volatility", pct(S.std(s.r) * Math.sqrt(PPY[state.freq]), 2), "p.a."),
+    kpi("Maximum drawdown", pct(dd[iDD], 1), fmtMonth(s.t[iDD])),
+    kpi(`Excess kurtosis`, num(S.kurtosis(s.r), 2), FREQ[state.freq]),
+  ].join("")}</div>`;
+}
+
+// "About the data": the catalogue of assets
+function about() {
+  const src = (a) => (a.id === "usdchf" || a.id === "eurchf" ? "EODHD (FX)" : "EODHD");
+  setHTML("t-about", table("Assets available on this page",
+    ["Asset", "Group", "Type", "Currency", "First date", "Last date", "Source"],
+    cat.assets.map((a) => [`${esc(a.name)}${a.note ? `<br><span class="asset-note">${esc(a.note)}</span>` : ""}`, esc(a.group), a.kind, a.currency,
+      fmtDate(Date.parse(a.start)), fmtDate(Date.parse(a.end)), src(a)])));
+}
 
 let ticket = 0;
 async function render() {
@@ -574,9 +679,8 @@ async function render() {
     const s = withReturns(await seriesFor(state.asset));
     if (mine !== ticket) return;
     const n = s.r.length;
-    $("summary").innerHTML = `<strong>${esc(s.meta.name)}</strong> · ${seriesLabel(s)} · ${s.ccy} · ${FREQ[state.freq]} ${state.ret} returns` +
-      (s.t.length ? ` · ${fmtDate(s.t[0])} – ${fmtDate(s.t[s.t.length - 1])} · ${int(n)} returns` : "") +
-      (s.warn ? ` <span class="asset-note">${esc(s.warn)}</span>` : "");
+    summary(s);
+    if (state.tab === "about") return about();
     if (n < 10 && !["compare", "corr"].includes(state.tab)) {
       for (const el of document.querySelectorAll(`.panel.active .chart`)) clear(el.id, "Too few observations for this period and frequency.");
       return;
@@ -584,7 +688,7 @@ async function render() {
     await TABS[state.tab](s);
   } catch (e) {
     console.error(e);
-    $("summary").innerHTML = `<span class="reject">Could not compute this view: ${esc(e.message)}</span>`;
+    $("summary").innerHTML = `<p class="line reject">Could not compute this view: ${esc(e.message)}</p>`;
   }
 }
 
@@ -628,11 +732,14 @@ async function main() {
     await window.MathJax.typesetPromise([...document.querySelectorAll(".note")]);
   }
   state = readURL();
+  if (state.tab !== "about" && !TAB[state.tab]) state.tab = "price";
+  numberFigures();
   fillAssets();
   bind();
   syncControls();
   $("loading").hidden = true;
   $("app").hidden = false;
+  $("sections").hidden = $("about-link").hidden = $("print-link").hidden = false;
   writeURL();
   await render();
 }

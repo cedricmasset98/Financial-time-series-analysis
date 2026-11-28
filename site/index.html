@@ -6,15 +6,28 @@
   <meta name="robots" content="noindex">
   <title>Financial Time Series Analysis</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpolyline points='1,12 5,8 8,10 15,3' fill='none' stroke='%231757ac' stroke-width='2'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vendor/fonts/fonts.css">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
   <header class="masthead">
-    <h1>Financial Time Series Analysis</h1>
-    <p class="byline">Prices, returns, distributions and dependence of financial assets · Cédric Masset</p>
+    <div class="wrap masthead-row">
+      <div>
+        <h1>Financial Time Series Analysis</h1>
+        <p class="byline">Prices, returns, distributions and dependence of financial assets · Cédric Masset</p>
+      </div>
+      <nav class="site-links" aria-label="Site">
+        <button id="about-link" type="button" class="link-btn" hidden>About the data</button>
+        <button id="print-link" type="button" class="link-btn" hidden>Print this section</button>
+        <a href="/">cedricmasset.ch</a>
+      </nav>
+    </div>
+    <div class="wrap">
+      <nav id="sections" class="sections" aria-label="Sections" hidden></nav>
+    </div>
   </header>
 
-  <div id="loading" class="loading">Loading…</div>
+  <div id="loading" class="loading wrap">Loading…</div>
 
   <form id="login" class="login" hidden autocomplete="off">
     <h2>Access code</h2>
@@ -25,7 +38,7 @@
     <p id="login-msg" class="login-msg" role="alert"></p>
   </form>
 
-  <div id="app" class="layout" hidden>
+  <div id="app" class="wrap layout" hidden>
     <aside class="controls" aria-label="Settings">
       <section>
         <label for="asset-search" class="ctl-title">Asset</label>
@@ -35,78 +48,66 @@
       </section>
 
       <section id="series-ctl">
-        <span class="ctl-title">Series</span>
+        <span class="ctl-title">Series and currency</span>
         <div class="seg" role="radiogroup" aria-label="Series">
-          <label><input type="radio" name="series" value="tr"> Total return</label>
-          <label><input type="radio" name="series" value="price"> Price</label>
+          <label><input type="radio" name="series" value="tr"><span>Total return</span></label>
+          <label><input type="radio" name="series" value="price"><span>Price</span></label>
         </div>
-      </section>
-
-      <section>
-        <span class="ctl-title">Currency</span>
         <div class="seg" role="radiogroup" aria-label="Currency">
-          <label><input type="radio" name="ccy" value="local"> <span id="ccy-local">Local</span></label>
-          <label><input type="radio" name="ccy" value="CHF"> CHF</label>
+          <label><input type="radio" name="ccy" value="local"><span id="ccy-local">Local</span></label>
+          <label><input type="radio" name="ccy" value="CHF"><span>CHF</span></label>
         </div>
       </section>
 
       <section>
         <span class="ctl-title">Period</span>
+        <div id="presets" class="pills" role="group" aria-label="Period presets"></div>
         <div class="dates">
           <label>From <input id="from" type="date"></label>
           <label>To <input id="to" type="date"></label>
         </div>
-        <button id="full" type="button" class="link-btn">Full period</button>
       </section>
 
-      <section>
-        <label for="freq" class="ctl-title">Frequency</label>
-        <select id="freq">
-          <option value="D">Daily</option>
-          <option value="W">Weekly</option>
-          <option value="M">Monthly</option>
-          <option value="Y">Yearly</option>
-        </select>
+      <section class="pair">
+        <div>
+          <label for="freq" class="ctl-title">Frequency</label>
+          <select id="freq">
+            <option value="D">Daily</option>
+            <option value="W">Weekly</option>
+            <option value="M">Monthly</option>
+            <option value="Y">Yearly</option>
+          </select>
+        </div>
+        <div>
+          <label for="ret" class="ctl-title">Returns</label>
+          <select id="ret">
+            <option value="simple">Simple</option>
+            <option value="log">Logarithmic</option>
+          </select>
+        </div>
       </section>
 
-      <section>
-        <label for="ret" class="ctl-title">Returns</label>
-        <select id="ret">
-          <option value="simple">Simple</option>
-          <option value="log">Logarithmic</option>
-        </select>
+      <section class="share">
+        <button id="copy-link" type="button" class="link-btn">Copy a link to this view</button>
+        <button id="lock" type="button" class="link-btn" hidden>Lock this device</button>
       </section>
-
-      <p class="share"><button id="copy-link" type="button" class="link-btn">Copy a link to this view</button><br>
-        <button id="lock" type="button" class="link-btn" hidden>Lock this device</button></p>
     </aside>
 
     <main>
-      <nav class="tabs" role="tablist" aria-label="Analyses">
-        <button role="tab" data-tab="price">Price</button>
-        <button role="tab" data-tab="trend">Log-price trend</button>
-        <button role="tab" data-tab="returns">Returns</button>
-        <button role="tab" data-tab="acf">Autocorrelation</button>
-        <button role="tab" data-tab="moments">Rolling moments</button>
-        <button role="tab" data-tab="normality">Normality</button>
-        <button role="tab" data-tab="stats">Statistics</button>
-        <button role="tab" data-tab="compare">Cumulative return</button>
-        <button role="tab" data-tab="rolling">Rolling return</button>
-        <button role="tab" data-tab="corr">Correlation</button>
-      </nav>
+      <nav id="subtabs" class="pills subtabs" aria-label="Analyses in this section"></nav>
 
-      <p id="summary" class="summary"></p>
+      <section id="summary" class="summary" aria-label="Summary"></section>
 
       <section class="panel" data-panel="price">
         <label class="inline"><input id="logscale" type="checkbox"> Logarithmic scale</label>
-        <div class="chart" id="c-price"></div>
-        <div class="chart short" id="c-dd"></div>
+        <figure class="fig"><figcaption id="cap-c-price"></figcaption><div class="chart" id="c-price"></div></figure>
+        <figure class="fig"><figcaption id="cap-c-dd"></figcaption><div class="chart short" id="c-dd"></div></figure>
         <p class="note">Drawdown: fall from the highest level reached so far, \(D_t = P_t / \max_{s \le t} P_s - 1\).</p>
       </section>
 
       <section class="panel" data-panel="trend">
-        <div class="chart" id="c-trend"></div>
-        <div class="chart short" id="c-z"></div>
+        <figure class="fig"><figcaption id="cap-c-trend"></figcaption><div class="chart" id="c-trend"></div></figure>
+        <figure class="fig"><figcaption id="cap-c-z"></figcaption><div class="chart short" id="c-z"></div></figure>
         <p class="note">\(\ln P_t\) is regressed on time over the whole selected period, so the trend
           and the bands use information from the future (look-ahead bias): they describe the period,
           they cannot be used to time it. Under a geometric Brownian motion,
@@ -114,38 +115,18 @@
       </section>
 
       <section class="panel" data-panel="returns">
-        <div class="chart" id="c-ret"></div>
-        <div class="chart" id="c-hist"></div>
+        <figure class="fig"><figcaption id="cap-c-ret"></figcaption><div class="chart" id="c-ret"></div></figure>
+        <figure class="fig"><figcaption id="cap-c-hist"></figcaption><div class="chart" id="c-hist"></div></figure>
         <div id="t-fit" class="table-wrap"></div>
         <p class="note">Student-t (MLE): degrees of freedom \(\nu\), location \(m\) and scale \(c\) estimated jointly by maximum
           likelihood. Student-t (fixed mean and s.d.): mean and standard deviation set to their sample values \(\bar r\) and \(s\),
           only \(\nu\) estimated; since \(\operatorname{Var} = c^2\,\nu/(\nu-2)\), the scale is \(c = s\sqrt{(\nu-2)/\nu}\).
-          KDE: Gaussian kernel, Scott's bandwidth \(h = s\,n^{-1/5}\).</p>
-      </section>
-
-      <section class="panel" data-panel="acf">
-        <label class="inline">Lags <input id="nlags" type="number" min="5" max="60" step="1" value="20"></label>
-        <div class="chart" id="c-scatter"></div>
-        <div class="chart short" id="c-acf"></div>
-        <div class="chart short" id="c-acf2"></div>
-        <div id="t-lb" class="table-wrap"></div>
-        <p class="note">Bands: \(\pm 1.96/\sqrt{n}\), the 95 % interval of a sample autocorrelation under white noise.
-          Returns are often close to uncorrelated while squared returns are strongly autocorrelated:
-          large moves follow large moves (volatility clustering). Ljung-Box tests
-          \(H_0: \rho_1 = \dots = \rho_h = 0\) with \(Q = n(n+2)\sum_{k=1}^{h} \hat\rho_k^2/(n-k) \sim \chi^2_h\).</p>
-      </section>
-
-      <section class="panel" data-panel="moments">
-        <label class="inline">Window <input id="mwin" type="number" min="5" max="10000" step="1"> <span id="mwin-unit"></span></label>
-        <div class="chart tall" id="c-mom"></div>
-        <p class="note">Moments of the returns over a moving window of the selected frequency. With \(q\) periods per year,
-          the mean is annualised as \(q\,\bar r\) and the volatility as \(\sqrt{q}\,s\). Skewness \(m_3/m_2^{3/2}\) and excess
-          kurtosis \(m_4/m_2^2 - 3\) are population moments (normal distribution: 0 and 0).</p>
+          KDE: Gaussian kernel, Scott's bandwidth \(h = s\,n^{-1/5}\). A higher log-likelihood \(\ell\) fits better.</p>
       </section>
 
       <section class="panel" data-panel="normality">
-        <div class="chart" id="c-qq"></div>
-        <div class="chart" id="c-ks"></div>
+        <figure class="fig"><figcaption id="cap-c-qq"></figcaption><div class="chart" id="c-qq"></div></figure>
+        <figure class="fig"><figcaption id="cap-c-ks"></figcaption><div class="chart" id="c-ks"></div></figure>
         <div id="t-norm" class="table-wrap"></div>
         <p class="note">The mean and the standard deviation of the normal law are estimated from the sample, so the
           Kolmogorov-Smirnov test is replaced by its Lilliefors version (the classical KS p-value would be too
@@ -160,9 +141,44 @@
           VaR and CVaR: historical, 5 % left tail, per period: \(\mathrm{CVaR} = \mathbb{E}[\,r \mid r \le \mathrm{VaR}\,]\).</p>
       </section>
 
+      <section class="panel" data-panel="acf">
+        <label class="inline">Lags <input id="nlags" type="number" min="5" max="60" step="1" value="20"></label>
+        <figure class="fig"><figcaption id="cap-c-scatter"></figcaption><div class="chart" id="c-scatter"></div></figure>
+        <figure class="fig"><figcaption id="cap-c-acf"></figcaption><div class="chart short" id="c-acf"></div></figure>
+        <figure class="fig"><figcaption id="cap-c-acf2"></figcaption><div class="chart short" id="c-acf2"></div></figure>
+        <div id="t-lb" class="table-wrap"></div>
+        <p class="note">Bands: \(\pm 1.96/\sqrt{n}\), the 95 % interval of a sample autocorrelation under white noise.
+          Returns are often close to uncorrelated while squared returns are strongly autocorrelated:
+          large moves follow large moves (volatility clustering). Ljung-Box tests
+          \(H_0: \rho_1 = \dots = \rho_h = 0\) with \(Q = n(n+2)\sum_{k=1}^{h} \hat\rho_k^2/(n-k) \sim \chi^2_h\).</p>
+      </section>
+
+      <section class="panel" data-panel="moments">
+        <label class="inline">Window <input id="mwin" type="number" min="5" max="10000" step="1"> <span id="mwin-unit"></span></label>
+        <figure class="fig"><figcaption id="cap-c-mom"></figcaption><div class="chart tall" id="c-mom"></div></figure>
+        <p class="note">Moments of the returns over a moving window of the selected frequency. With \(q\) periods per year,
+          the mean is annualised as \(q\,\bar r\) and the volatility as \(\sqrt{q}\,s\). Skewness \(m_3/m_2^{3/2}\) and excess
+          kurtosis \(m_4/m_2^2 - 3\) are population moments (normal distribution: 0 and 0).</p>
+      </section>
+
+      <section class="panel" data-panel="corr">
+        <div class="pick" id="pick-corr"></div>
+        <figure class="fig"><figcaption id="cap-c-heat"></figcaption><div class="chart tall" id="c-heat"></div></figure>
+        <div class="row">
+          <label>Asset 1 <select id="ca"></select></label>
+          <label>Asset 2 <select id="cb"></select></label>
+          <label>Window <input id="cw" type="number" min="5" max="10000" step="1"> <span id="cw-unit"></span></label>
+        </div>
+        <figure class="fig"><figcaption id="cap-c-rc"></figcaption><div class="chart" id="c-rc"></div></figure>
+        <p class="note">Correlation of returns on the dates the assets have in common. Markets close at different
+          times (Zurich 17:30, New York 22:00 Zurich time), which lowers daily correlations between regions:
+          prefer weekly or monthly returns to compare markets.</p>
+      </section>
+
       <section class="panel" data-panel="compare">
         <div class="pick" id="pick-compare"></div>
-        <div class="chart" id="c-cmp"></div>
+        <label class="inline"><input id="cmp-log" type="checkbox"> Logarithmic scale</label>
+        <figure class="fig"><figcaption id="cap-c-cmp"></figcaption><div class="chart" id="c-cmp"></div></figure>
         <p class="note">All series start at 1 on the first date they have in common, in the currency and series
           (total return or price) chosen on the left. Comparing a price index (PR) with a total-return series
           (TR) understates the price index by the dividends.</p>
@@ -175,33 +191,31 @@
             <option value="5">5 years</option><option value="10">10 years</option>
             <option value="20">20 years</option>
           </select></label>
-        <div class="chart" id="c-roll"></div>
-        <div class="chart" id="c-rollhist"></div>
+        <figure class="fig"><figcaption id="cap-c-roll"></figcaption><div class="chart" id="c-roll"></div></figure>
+        <figure class="fig"><figcaption id="cap-c-rollhist"></figcaption><div class="chart" id="c-rollhist"></div></figure>
         <p class="note">Return over the horizon of \(H\) years ending at each date, \(R_t = P_t / P_{t-H} - 1\), on the selected
           frequency. The distribution shows annualised returns \((1+R_t)^{1/H} - 1\). Overlapping windows are not
           independent observations.</p>
       </section>
 
-      <section class="panel" data-panel="corr">
-        <div class="pick" id="pick-corr"></div>
-        <div class="chart tall" id="c-heat"></div>
-        <h2 class="sub">Rolling correlation</h2>
-        <div class="row">
-          <label>Asset 1 <select id="ca"></select></label>
-          <label>Asset 2 <select id="cb"></select></label>
-          <label>Window <input id="cw" type="number" min="5" max="10000" step="1"> <span id="cw-unit"></span></label>
-        </div>
-        <div class="chart" id="c-rc"></div>
-        <p class="note">Correlation of returns on the dates the assets have in common. Markets close at different
-          times (Zurich 17:30, New York 22:00 Zurich time), which lowers daily correlations between regions:
-          prefer weekly or monthly returns to compare markets.</p>
+      <section class="panel" data-panel="about">
+        <h2 class="sub">About the data</h2>
+        <p class="prose">Prices come from a private data store fed by EODHD (end-of-day prices of indices, funds, stocks
+          and exchange rates). They are licensed: the files published with this page are encrypted, and only the access
+          code opens them. All calculations run in your browser; nothing is sent anywhere.</p>
+        <p class="prose">Total-return series reinvest dividends (indices labelled TR, accumulating funds, adjusted closes);
+          price series do not (PR). Conversion to CHF multiplies each value by the last USD/CHF or EUR/CHF rate
+          known that day.</p>
+        <div id="t-about" class="table-wrap"></div>
       </section>
+
+      <nav id="pager" class="pager" aria-label="Previous and next analysis"></nav>
     </main>
   </div>
 
   <footer class="foot">
-    Data: EODHD, via a private data store. Restricted access, for teaching.
-    Nothing on this page is investment advice.
+    <div class="wrap">Data: EODHD, via a private data store. Restricted access, for teaching.
+      Nothing on this page is investment advice.</div>
   </footer>
 
   <script>
