@@ -70,7 +70,7 @@ jobs:
 
       - name: Make sure no data is published in clear
         run: |
-          test -f build/site/crypto.json
+          grep -q '"AES-256-GCM"' build/site/crypto.json
           if [ -e build/site/catalogue.json ] || ls build/site/data/*.json >/dev/null 2>&1; then
             echo "::error::Clear data found in build/site"; exit 1
           fi

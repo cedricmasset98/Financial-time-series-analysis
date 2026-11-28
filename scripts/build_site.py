@@ -15,8 +15,9 @@ clear, for local development only.
 The access code is normalised before use (Unicode NFC, lower case, single spaces), so
 "Volatilite Saron" and "  volatilite   saron " open the site alike.
 
-The chart library (Plotly, cartesian bundle) is fetched from the npm registry at build
-time and served from the site itself, so the page calls no third-party server.
+The chart library (Plotly, cartesian bundle) and the formula renderer (MathJax 3, SVG
+output) are fetched from the npm registry at build time and served from the site itself,
+so the page calls no third-party server.
 """
 
 from __future__ import annotations
@@ -36,7 +37,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 OUT = BUILD / "site"
-PLOTLY = "plotly.js-cartesian-dist-min@4.3.1"
 
 # Key derivation. The salt is fixed per site (not per build) so that a browser that
 # remembers the key keeps working after the weekly rebuild; it changes only with the code.
@@ -68,19 +68,25 @@ def encrypt_tree(site: Path, code: str) -> int:
     return len(files)
 
 
-def vendor_plotly(dest: Path) -> None:
-    cache = BUILD / "vendor" / "plotly-cartesian.min.js"
-    if not cache.exists():
-        cache.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory() as tmp:
-            subprocess.run(["npm", "pack", PLOTLY, "--silent"], cwd=tmp, check=True, capture_output=True)
-            tgz = next(Path(tmp).glob("*.tgz"))
-            with tarfile.open(tgz) as tar:
-                member = tar.getmember("package/plotly-cartesian.min.js")
-                with tar.extractfile(member) as src, open(cache, "wb") as dst:
-                    shutil.copyfileobj(src, dst)
+# third-party libraries served from the site itself: npm package → (file in package, name in vendor/)
+VENDOR = {
+    "plotly.js-cartesian-dist-min@4.3.1": ("package/plotly-cartesian.min.js", "plotly-cartesian.min.js"),
+    "mathjax@3.2.2": ("package/es5/tex-svg.js", "mathjax-tex-svg.js"),
+}
+
+
+def vendor(dest: Path) -> None:
     dest.mkdir(parents=True, exist_ok=True)
-    shutil.copy(cache, dest / "plotly-cartesian.min.js")
+    for pkg, (inner, name) in VENDOR.items():
+        cache = BUILD / "vendor" / name
+        if not cache.exists():
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory() as tmp:
+                subprocess.run(["npm", "pack", pkg, "--silent"], cwd=tmp, check=True, capture_output=True)
+                tgz = next(Path(tmp).glob("*.tgz"))
+                with tarfile.open(tgz) as tar, tar.extractfile(tar.getmember(inner)) as src, open(cache, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+        shutil.copy(cache, dest / name)
 
 
 def main() -> int:
@@ -92,13 +98,14 @@ def main() -> int:
     shutil.copytree(ROOT / "site", OUT)
     shutil.copytree(BUILD / "data", OUT / "data")
     shutil.copy(BUILD / "catalogue.json", OUT / "catalogue.json")
-    vendor_plotly(OUT / "vendor")
+    vendor(OUT / "vendor")
     (OUT / ".nojekyll").write_text("")
     code = os.environ.get("SITE_CODE", "")
     if code:
         n = encrypt_tree(OUT, code)
         print(f"{n} files encrypted")
     else:
+        (OUT / "crypto.json").write_text(json.dumps({"v": 0, "cipher": "none"}))
         print("SITE_CODE not set: data left in clear (local development only, do not publish)")
     size = sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file())
     print(f"Site assembled in {OUT} ({size / 1e6:.1f} MB)")

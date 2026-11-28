@@ -101,26 +101,26 @@
         <label class="inline"><input id="logscale" type="checkbox"> Logarithmic scale</label>
         <div class="chart" id="c-price"></div>
         <div class="chart short" id="c-dd"></div>
-        <p class="note">Drawdown: fall from the highest level reached so far, P<sub>t</sub> / max<sub>s≤t</sub> P<sub>s</sub> − 1.</p>
+        <p class="note">Drawdown: fall from the highest level reached so far, \(D_t = P_t / \max_{s \le t} P_s - 1\).</p>
       </section>
 
       <section class="panel" data-panel="trend">
         <div class="chart" id="c-trend"></div>
         <div class="chart short" id="c-z"></div>
-        <p class="note">ln P<sub>t</sub> is regressed on time over the whole selected period, so the trend
+        <p class="note">\(\ln P_t\) is regressed on time over the whole selected period, so the trend
           and the bands use information from the future (look-ahead bias): they describe the period,
           they cannot be used to time it. Under a geometric Brownian motion,
-          ln S<sub>t</sub> = ln S<sub>0</sub> + (μ − σ²/2) t + σ W<sub>t</sub>, the slope estimates μ − σ²/2.</p>
+          \(\ln S_t = \ln S_0 + \left(\mu - \tfrac{\sigma^2}{2}\right) t + \sigma W_t\), the slope estimates \(\mu - \sigma^2/2\).</p>
       </section>
 
       <section class="panel" data-panel="returns">
         <div class="chart" id="c-ret"></div>
         <div class="chart" id="c-hist"></div>
         <div id="t-fit" class="table-wrap"></div>
-        <p class="note">Student-t (MLE): degrees of freedom, location and scale estimated jointly by maximum likelihood.
-          Student-t (fixed mean and s.d.): mean and standard deviation set to their sample values, only the
-          degrees of freedom ν estimated; since Var = scale² · ν/(ν − 2), the scale is s · √((ν − 2)/ν).
-          KDE: Gaussian kernel, Scott's bandwidth.</p>
+        <p class="note">Student-t (MLE): degrees of freedom \(\nu\), location \(m\) and scale \(c\) estimated jointly by maximum
+          likelihood. Student-t (fixed mean and s.d.): mean and standard deviation set to their sample values \(\bar r\) and \(s\),
+          only \(\nu\) estimated; since \(\operatorname{Var} = c^2\,\nu/(\nu-2)\), the scale is \(c = s\sqrt{(\nu-2)/\nu}\).
+          KDE: Gaussian kernel, Scott's bandwidth \(h = s\,n^{-1/5}\).</p>
       </section>
 
       <section class="panel" data-panel="acf">
@@ -129,18 +129,18 @@
         <div class="chart short" id="c-acf"></div>
         <div class="chart short" id="c-acf2"></div>
         <div id="t-lb" class="table-wrap"></div>
-        <p class="note">Bands: ±1.96/√n, the 95 % interval of a sample autocorrelation under white noise.
+        <p class="note">Bands: \(\pm 1.96/\sqrt{n}\), the 95 % interval of a sample autocorrelation under white noise.
           Returns are often close to uncorrelated while squared returns are strongly autocorrelated:
-          large moves follow large moves (volatility clustering). Ljung-Box tests the joint
-          nullity of the first h autocorrelations.</p>
+          large moves follow large moves (volatility clustering). Ljung-Box tests
+          \(H_0: \rho_1 = \dots = \rho_h = 0\) with \(Q = n(n+2)\sum_{k=1}^{h} \hat\rho_k^2/(n-k) \sim \chi^2_h\).</p>
       </section>
 
       <section class="panel" data-panel="moments">
         <label class="inline">Window <input id="mwin" type="number" min="5" max="10000" step="1"> <span id="mwin-unit"></span></label>
         <div class="chart tall" id="c-mom"></div>
-        <p class="note">Moments of the returns over a moving window of the selected frequency. Mean and
-          volatility are annualised (× periods per year and × √periods per year). Skewness and excess kurtosis
-          are population moments (normal distribution: 0 and 0).</p>
+        <p class="note">Moments of the returns over a moving window of the selected frequency. With \(q\) periods per year,
+          the mean is annualised as \(q\,\bar r\) and the volatility as \(\sqrt{q}\,s\). Skewness \(m_3/m_2^{3/2}\) and excess
+          kurtosis \(m_4/m_2^2 - 3\) are population moments (normal distribution: 0 and 0).</p>
       </section>
 
       <section class="panel" data-panel="normality">
@@ -155,9 +155,9 @@
 
       <section class="panel" data-panel="stats">
         <div id="t-stats" class="table-wrap"></div>
-        <p class="note">Annualised with <span id="ppy-note"></span> periods per year. Arithmetic mean × periods;
-          volatility × √periods; geometric return from the first and last prices of the period.
-          VaR and CVaR: historical, 5 % left tail, per period.</p>
+        <p class="note">Annualised with \(q =\) <span id="ppy-note"></span> periods per year: arithmetic mean \(q\,\bar r\),
+          volatility \(\sqrt{q}\,s\), geometric return \((P_T/P_0)^{1/T} - 1\) with \(T\) in years.
+          VaR and CVaR: historical, 5 % left tail, per period: \(\mathrm{CVaR} = \mathbb{E}[\,r \mid r \le \mathrm{VaR}\,]\).</p>
       </section>
 
       <section class="panel" data-panel="compare">
@@ -177,9 +177,9 @@
           </select></label>
         <div class="chart" id="c-roll"></div>
         <div class="chart" id="c-rollhist"></div>
-        <p class="note">Return over the horizon ending at each date, P<sub>t</sub> / P<sub>t−h</sub> − 1, on the selected
-          frequency. The distribution shows annualised returns. Overlapping windows are not independent
-          observations.</p>
+        <p class="note">Return over the horizon of \(H\) years ending at each date, \(R_t = P_t / P_{t-H} - 1\), on the selected
+          frequency. The distribution shows annualised returns \((1+R_t)^{1/H} - 1\). Overlapping windows are not
+          independent observations.</p>
       </section>
 
       <section class="panel" data-panel="corr">
@@ -204,7 +204,17 @@
     Nothing on this page is investment advice.
   </footer>
 
-  <script src="vendor/plotly-cartesian.min.js"></script>
+  <script>
+    // MathJax 3 (SVG output): formulas in the notes and tables (\( … \)) and in the charts,
+    // where Plotly renders labels written as $…$.
+    window.MathJax = {
+      tex: { inlineMath: [["\\(", "\\)"]], displayMath: [["\\[", "\\]"]] },
+      svg: { fontCache: "global" },
+      startup: { typeset: false },
+    };
+  </script>
+  <script defer src="vendor/mathjax-tex-svg.js"></script>
+  <script defer src="vendor/plotly-cartesian.min.js"></script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>

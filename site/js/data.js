@@ -14,6 +14,7 @@ let key = null;      // CryptoKey once unlocked
 export async function init() {
   const res = await fetch("crypto.json", { cache: "no-cache" });
   params = res.ok ? await res.json() : null;
+  if (params && params.cipher === "none") params = null; // local development build
   return params ? "encrypted" : "plain";
 }
 

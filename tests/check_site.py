@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import json
 import os
 import http.server
 import sys
@@ -67,7 +68,7 @@ def main() -> int:
         errors: list[str] = []
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: errors.append(str(e)))
-        if (SITE / "crypto.json").exists():
+        if json.loads((SITE / "crypto.json").read_text()).get("cipher", "none") != "none":
             clear = [str(f.relative_to(SITE)) for f in [SITE / "catalogue.json", *(SITE / "data").glob("*.json")] if f.exists()]
             if clear:
                 problems.append(f"data in clear in an encrypted build: {clear}")
