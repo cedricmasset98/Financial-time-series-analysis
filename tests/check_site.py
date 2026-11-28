@@ -43,6 +43,10 @@ VIEWS = [
     ("corr", "?asset=spi&tab=corr&freq=W&cor=spi,smi-tr,sp500-tr,dax,vt,gold"),
     ("eem-price-split", "?asset=eem&tab=price&series=price"),
     ("yearly", "?asset=spi&tab=stats&freq=Y"),
+    ("trend-past", "?asset=sp500&tab=trend&tm=past"),
+    ("normality-ewma", "?asset=spi&tab=normality&ewma=1"),
+    ("small-sample", "?asset=spi&tab=returns&freq=Y"),
+    ("about", "?tab=about"),
     ("preset-crisis", "?asset=spi&tab=price&from=2007-06-01&to=2009-12-31"),
 ]
 
@@ -91,7 +95,7 @@ def main() -> int:
             page.goto(f"http://127.0.0.1:{port}/{qs}")
             page.wait_for_selector("#app:not([hidden])", timeout=15000)
             page.wait_for_function(
-                "() => [...document.querySelectorAll('.panel.active .chart')].every(c => c.querySelector('.main-svg') || c.querySelector('p'))",
+                "() => [...document.querySelectorAll('.panel.active .chart')].every(c => c.querySelector('.main-svg') || c.querySelector('p')) && (!document.querySelector('.panel.active .table-wrap') || document.querySelector('.panel.active .table-wrap table'))",
                 timeout=30000)
             page.wait_for_timeout(300)
             summary = page.inner_text("#summary")

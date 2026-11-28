@@ -50,6 +50,10 @@ for (const [name, x] of Object.entries(cases)) {
     rm_mean: Array.from(rm.mean.slice(-5)), rm_sd: Array.from(rm.sd.slice(-5)),
     rm_skew: Array.from(rm.skew.slice(-5)), rm_kurt: Array.from(rm.kurt.slice(-5)),
     rc: Array.from(rc.slice(-5)),
+    acfr: S.acfRobust(r, 5), lbr: S.ljungBoxRobust(r, 5),
+    ewma: Array.from(S.ewmaVol(r, 0.94, 30).slice(-5)),
+    et: (() => { const xs = Float64Array.from(r, (_, i) => i * 1.4), ys = Float64Array.from(r, (v, i) => Math.log(100) + 0.0003 * i + 0.3 * v); const e = S.expandingTrend(xs, ys, 60);
+      return { fit: [e.fit[59], e.fit[200], e.fit[r.length - 1]], sd: [e.sd[59], e.sd[200], e.sd[r.length - 1]] }; })(),
     ppf: [0.001, 0.025, 0.5, 0.9, 0.999999].map(S.normPpf),
     cdf: [-8, -3, 0, 1.5].map(v => S.normCdf(v)),
     lgamma: [0.3, 1.5, 7.2, 150].map(S.lgamma),
@@ -151,6 +155,26 @@ def main() -> int:
         a, b = pd.Series(x[:half]), pd.Series(x[half:2 * half])
         close(f"{p} rolling corr", j["rc"], a.rolling(60).corr(b).iloc[-5:], rtol=1e-6)
 
+    for name, ser in raw.items():
+        x = ser.to_numpy(); j = js[name]; p = f"[{name}]"
+        d = x - x.mean(); s2 = (d ** 2).sum()
+        se = [np.sqrt((d[k:] ** 2 * d[:-k] ** 2).sum()) / s2 for k in range(1, 6)]
+        rho = acf(x, nlags=5, fft=False)[1:]
+        close(f"{p} robust ACF se", j["acfr"]["se"][1:], se, rtol=1e-9)
+        q = float(((rho / np.array(se)) ** 2).sum())
+        close(f"{p} robust portmanteau Q*", j["lbr"]["stat"], q, rtol=1e-8)
+        close(f"{p} robust portmanteau p", j["lbr"]["p"], stats.chi2.sf(q, 5), rtol=1e-6, atol=1e-300)
+        s2e = (x[:30] ** 2).mean(); sig = []
+        for v in x:
+            sig.append(np.sqrt(s2e)); s2e = 0.94 * s2e + 0.06 * v * v
+        close(f"{p} EWMA volatility", j["ewma"], sig[-5:], rtol=1e-9)
+        xs = np.arange(len(x)) * 1.4; ys = np.log(100) + 0.0003 * np.arange(len(x)) + 0.3 * x
+        for idx, t in enumerate([59, 200, len(x) - 1]):
+            b1, b0 = np.polyfit(xs[:t + 1], ys[:t + 1], 1)
+            res = ys[:t + 1] - (b0 + b1 * xs[:t + 1])
+            close(f"{p} expanding trend fit t={t}", j["et"]["fit"][idx], b0 + b1 * xs[t], rtol=1e-9)
+            close(f"{p} expanding trend sd t={t}", j["et"]["sd"][idx], res.std(ddof=2), rtol=1e-6)
+
     j = js["spi_daily"]
     close("normPpf", j["ppf"], stats.norm.ppf([0.001, 0.025, 0.5, 0.9, 0.999999]), rtol=2e-9, atol=1e-12)
     close("normCdf", j["cdf"], stats.norm.cdf([-8, -3, 0, 1.5]), rtol=2e-7)
@@ -158,7 +182,7 @@ def main() -> int:
     close("lgamma", j["lgamma"], gammaln([0.3, 1.5, 7.2, 150]), rtol=1e-12)
     close("chi2 sf", j["chi2"], [stats.chi2.sf(a, k) for a, k in [(3, 2), (25, 10), (80, 10)]], rtol=1e-9)
 
-    total = sum(1 for _ in raw) * 33 + 4
+    total = sum(1 for _ in raw) * 42 + 4
     if FAIL:
         print("FAILED:\n  " + "\n  ".join(FAIL))
         return 1

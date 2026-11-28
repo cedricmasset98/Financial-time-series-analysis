@@ -473,3 +473,64 @@ export function corr(x, y) {
   }
   return sxy / Math.sqrt(sxx * syy);
 }
+
+// ------------------------------------------------------------------ heteroskedasticity
+
+// Sample autocorrelations with standard errors robust to heteroskedasticity: under H0 (no
+// autocorrelation, but possibly volatility clustering), se(ρ̂_k) = √(Σ d_t² d_{t−k}²) / Σ d_t²
+// with d = x − x̄. Under iid returns this reduces to about 1/√n.
+export function acfRobust(x, nlags) {
+  const n = x.length, m = mean(x), d = Float64Array.from(x, (v) => v - m);
+  let s2 = 0;
+  for (let i = 0; i < n; i++) s2 += d[i] * d[i];
+  const se = [0];
+  for (let k = 1; k <= nlags; k++) {
+    let q = 0;
+    for (let t = k; t < n; t++) q += d[t] * d[t] * d[t - k] * d[t - k];
+    se.push(Math.sqrt(q) / s2);
+  }
+  return { rho: acf(x, nlags), se };
+}
+
+// Portmanteau test robust to heteroskedasticity: Q* = Σ_{k≤h} (ρ̂_k / se_k)² ~ χ²_h
+// (Lobato, Nankervis and Savin 2001, without the cross-lag terms).
+export function ljungBoxRobust(x, h) {
+  const { rho, se } = acfRobust(x, h);
+  let q = 0;
+  for (let k = 1; k <= h; k++) q += (rho[k] / se[k]) ** 2;
+  return { stat: q, p: chi2Sf(q, h), lags: h };
+}
+
+// EWMA volatility (RiskMetrics): σ²_t = λ σ²_{t−1} + (1 − λ) x²_{t−1}, i.e. σ_t uses data up to
+// t − 1 only. Started with the mean of the first `init` squared returns.
+export function ewmaVol(x, lambda = 0.94, init = 30) {
+  const n = x.length, m0 = Math.min(init, n), out = new Float64Array(n);
+  let s2 = 0;
+  for (let i = 0; i < m0; i++) s2 += x[i] * x[i];
+  s2 /= m0;
+  for (let t = 0; t < n; t++) {
+    out[t] = Math.sqrt(s2);
+    s2 = lambda * s2 + (1 - lambda) * x[t] * x[t];
+  }
+  return out;
+}
+
+// Linear trend of y on x estimated at each date with the observations up to that date only
+// (no look-ahead). Returns the fitted value, residual and residual s.d. at each date, NaN
+// before `minObs` observations.
+export function expandingTrend(x, y, minObs = 60) {
+  const n = x.length, x0 = x[0], y0 = y[0];
+  const fit = new Float64Array(n).fill(NaN), sd = new Float64Array(n).fill(NaN);
+  let sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
+  for (let t = 0; t < n; t++) {
+    const a = x[t] - x0, b = y[t] - y0;   // centred on the first point for accuracy
+    sx += a; sy += b; sxx += a * a; sxy += a * b; syy += b * b;
+    const k = t + 1;
+    if (k < Math.max(minObs, 3)) continue;
+    const vx = sxx - sx * sx / k, cxy = sxy - sx * sy / k, vy = syy - sy * sy / k;
+    const slope = cxy / vx, icpt = sy / k - slope * sx / k;
+    fit[t] = y0 + icpt + slope * a;
+    sd[t] = Math.sqrt(Math.max(0, vy - slope * cxy) / (k - 2));
+  }
+  return { fit, sd };
+}
