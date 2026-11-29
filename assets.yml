@@ -19,6 +19,8 @@
 #   start     optional first date to keep (to cut a stretch of bad or missing data)
 #   unit      optional: index (level in points), rate (exchange rate) or price; by default
 #             index for eodhd:INDX sources, rate for FX, price otherwise
+#   divide_by optional second source: each value is divided by the value of that source on the
+#             same date (cross rates, e.g. JPY/CHF = USD/CHF ÷ USD/JPY)
 #   splits    optional {date: ratio} for the price series: EODHD "close" is not adjusted
 #             for splits (adjusted_close is), so earlier prices are divided by the ratio
 #
@@ -105,6 +107,15 @@ assets:
     series: {price: close}
     currency: EUR
     kind: PR
+
+  - id: n225
+    name: Nikkei 225
+    group: Global indices
+    source: eodhd:INDX/N225
+    series: {price: close}
+    currency: JPY
+    kind: PR
+    note: Price index (dividends not reinvested), weighted by share price rather than market value.
 
   # --- ETFs -----------------------------------------------------------------------------
   - id: vt
@@ -193,3 +204,15 @@ fx:
     kind: FX
     converts: EUR
     start: 1999-01-04
+
+  - id: jpychf
+    name: JPY/CHF
+    group: Currencies
+    source: eodhd:FOREX/USDCHF
+    divide_by: eodhd:FOREX/USDJPY
+    series: {price: close}
+    currency: CHF
+    kind: FX
+    converts: JPY
+    start: 1990-01-01
+    note: Cross rate USD/CHF ÷ USD/JPY (the direct JPY/CHF quote in the data is rounded to 3 or 4 digits).

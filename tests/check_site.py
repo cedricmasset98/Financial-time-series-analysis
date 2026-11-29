@@ -34,6 +34,8 @@ VIEWS = [
     ("returns", "?asset=spi&tab=returns"),
     ("returns-weekly-log", "?asset=vt&tab=returns&freq=W&ret=log&series=price"),
     ("stationarity", "?asset=spi&tab=stationarity"),
+    ("nikkei-chf", "?asset=n225&ccy=CHF"),
+    ("jpychf", "?asset=jpychf&tab=returns"),
     ("stationarity-fx-m", "?asset=usdchf&tab=stationarity&freq=M"),
     ("stationarity-yearly", "?asset=gold&tab=stationarity&freq=Y"),
     ("acf", "?asset=spi&tab=acf"),

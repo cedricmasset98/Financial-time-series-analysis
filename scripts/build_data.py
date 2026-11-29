@@ -43,7 +43,7 @@ US_TAG = "eodhd-us"
 US_SHARD = 1000  # tickers per shard, same as market-data/scripts/us.py
 
 VALID_FIELDS = {"close", "adjusted_close"}
-OPTIONAL = {"note", "start", "splits", "converts", "unit"}
+OPTIONAL = {"note", "start", "splits", "converts", "unit", "divide_by"}
 VALID_KINDS = {"TR", "PR", "FX", "SPOT"}
 
 
@@ -103,6 +103,20 @@ def load(source: str) -> pd.DataFrame:
     df = LOADERS[kind](ref)
     df["date"] = pd.to_datetime(df["date"]).dt.normalize()
     return df.sort_values("date").drop_duplicates("date", keep="last").reset_index(drop=True)
+
+
+def load_entry(entry: dict) -> pd.DataFrame:
+    """Load an asset; with 'divide_by', each field is divided by the same field of a second
+    source on the dates both have (a cross rate such as JPY/CHF = USD/CHF ÷ USD/JPY)."""
+    df = load(entry["source"])
+    if "divide_by" not in entry:
+        return df
+    other = load(entry["divide_by"])
+    fields = sorted(set(entry["series"].values()))
+    m = df[["date", *fields]].merge(other[["date", *fields]], on="date", suffixes=("", "_den"))
+    for f in fields:
+        m[f] = m[f] / m[f"{f}_den"]
+    return m[["date", *fields]]
 
 
 # --------------------------------------------------------------------------- checks
@@ -245,7 +259,7 @@ def main() -> int:
     (OUT / "data").mkdir(parents=True, exist_ok=True)
     catalogue, quality = [], []
     for e in entries:
-        df, e = prepare(e, load(e["source"]))
+        df, e = prepare(e, load_entry(e))
         q = check(e, df)
         rec = export(e, df)
         (OUT / "data" / f"{e['id']}.json").write_text(
