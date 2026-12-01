@@ -162,6 +162,53 @@ assets:
     currency: CHF
     kind: TR
 
+  - id: csbgc0
+    name: iShares Swiss Domestic Government Bond 7-15 ETF (CH)
+    group: ETFs
+    source: eodhd:SW/CSBGC0
+    series: {tr: adjusted_close, price: close}
+    currency: CHF
+    kind: TR
+    start: 2007-01-01
+    note: Confederation bonds with 7 to 15 years to maturity. Thinly traded until 2006, so the series starts in 2007.
+
+  - id: srecha
+    name: UBS ETF (CH) – SXI Real Estate Funds (CHF) A-dis
+    group: ETFs
+    source: eodhd:SW/SRECHA
+    series: {tr: adjusted_close, price: close}
+    currency: CHF
+    kind: TR
+    note: Listed Swiss real estate funds, which trade at a premium or discount to their net asset value.
+
+  - id: tlt
+    name: iShares 20+ Year Treasury Bond ETF (TLT)
+    group: ETFs
+    source: eodhd-us:etfs/TLT
+    series: {tr: adjusted_close, price: close}
+    currency: USD
+    kind: TR
+    note: US Treasury bonds with more than 20 years to maturity.
+
+  - id: sso
+    name: ProShares Ultra S&P 500, 2× daily (SSO)
+    group: ETFs
+    source: eodhd-us:etfs/SSO
+    series: {tr: adjusted_close, price: close}
+    currency: USD
+    kind: TR
+    splits: {2015-05-20: 2, 2020-08-18: 2, 2022-01-13: 2, 2025-11-20: 2}
+    note: Targets twice the daily return of the S&P 500. Over longer periods its return differs from twice the index return (volatility drag); compare with the S&P 500 Total Return.
+
+  - id: dbc
+    name: Invesco DB Commodity Index Tracking Fund (DBC)
+    group: ETFs
+    source: eodhd-us:etfs/DBC
+    series: {tr: adjusted_close, price: close}
+    currency: USD
+    kind: TR
+    note: Commodity futures (energy, metals, agriculture). Its return includes the roll of futures contracts, so it differs from spot prices; compare with gold spot.
+
   # --- Stocks ---------------------------------------------------------------------------
   - id: brk-b
     name: Berkshire Hathaway (BRK-B)
